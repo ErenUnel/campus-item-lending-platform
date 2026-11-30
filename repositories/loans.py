@@ -21,6 +21,8 @@ class LoanRepository:
                    (l.status = 'awaiting_pickup' AND
                     br.end_date < (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
                    ) AS is_expired,
+                   ((statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
+                    BETWEEN br.start_date AND br.end_date) AS pickup_in_window,
                    COALESCE(
                        (
                            SELECT jsonb_agg(to_jsonb(e) ORDER BY e.occurred_at, e.event_id)

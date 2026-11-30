@@ -16,6 +16,7 @@ The Flask application has three layers. New features use the same directories as
 ```text
 campus-item-lending-platform/
 ├── app.py                      # Create the Flask app and register blueprints
+├── csrf.py                     # Generate and verify session-bound form tokens
 ├── db.py                       # Open PostgreSQL connections and manage transactions
 ├── routes/                     # Handle HTTP requests, sessions, and responses
 │   └── loans.py
@@ -24,6 +25,12 @@ campus-item-lending-platform/
 ├── repositories/               # Execute parameterized raw SQL
 │   ├── loans.py
 │   └── loan_notifications.py
+├── templates/                 # Shared layout, error page, and feature templates
+│   ├── base.html
+│   ├── error.html
+│   └── loans/
+├── static/
+│   └── site.css
 ├── sql/
 │   └── queries/                # Standalone queries called by repositories
 │       └── q04_overdue_loans.sql
@@ -35,6 +42,22 @@ campus-item-lending-platform/
 
 A request goes from its route to a service, which uses repositories to read or write PostgreSQL.
 `app.py` connects the layers and passes in dependencies such as the transaction manager.
+
+### Browser Routes and Forms
+
+- Use `GET` routes to render Jinja pages. Put feature templates under `templates/<feature>/`
+  and extend `base.html`. Use `url_for()` for links and form actions.
+- Submit changes with `<form method="post">`. Give edit and delete actions their own POST
+  routes. Every state-changing form includes
+  `<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">`.
+  Call `validate_csrf_token()` from `csrf.py` before processing the form. This applies to
+  sign-in and registration forms too.
+- Read form fields from `request.form` and validate the inputs and permissions on the server.
+  After a successful commit, use `redirect(url_for(...), code=303)` so the browser loads a
+  fresh GET page. Use `flash()` for feedback on that page.
+- Protected pages read the signed Flask session's `account_id`. The sign-in flow sets it
+  to the authenticated account's integer ID. Clear the session on sign-in and sign-out so
+  the next rendered form gets a fresh CSRF token for that session.
 
 ### File Naming
 
@@ -64,7 +87,8 @@ Choose migration timestamps so referenced tables are created before their foreig
 ## Feature Ownership and Endpoints
 
 The responsibilities and query IDs follow Milestones 1 and 2. The endpoint paths under
-**Planned** are proposed for team integration. The [Loan API](#loan-api) lists the current Flask routes.
+**Planned** are proposed for team integration. [Loan pages and actions](#loan-pages-and-actions)
+lists the current Flask routes.
 
 ### Eren Ünel — Accounts and Authentication — Planned
 
@@ -73,10 +97,10 @@ Owns `account` and `contact_preference`, FR-01 and FR-02, authentication and rol
 
 | Proposed endpoints | Work |
 |---|---|
-| `POST /auth/register`, `POST /auth/login`, `POST /auth/logout` | Register an account and its contact preference, verify the password hash, and manage the Flask session. |
-| `GET /account`, `PATCH /account`, `POST /account/close` | View or update the current profile and contact method. Close the account when it has no open loans and preserve its history. |
+| `GET /auth/register`, `POST /auth/register`, `GET /auth/login`, `POST /auth/login`, `POST /auth/logout` | Render the sign-in and registration forms, register an account and its contact preference, verify the password hash, and manage the Flask session. |
+| `GET /account`, `POST /account/edit`, `POST /account/close` | View or update the current profile and contact method. Close the account when it has no open loans and preserve its history. |
 | `GET /account/history` | Show lending and borrowing history in one result (Q-01). |
-| `GET /admin/accounts`, `PATCH /admin/accounts/<account_id>`, `DELETE /admin/accounts/<account_id>` | List and activate or deactivate accounts. Delete an account only when its request and loan history is empty. |
+| `GET /admin/accounts`, `POST /admin/accounts/<account_id>/status`, `POST /admin/accounts/<account_id>/delete` | List and activate or deactivate accounts. Delete an account only when its request and loan history is empty. |
 
 ### Mert Alma — Catalog and Categories — Planned
 
@@ -85,9 +109,9 @@ Owns `category` and `item`, FR-03 and FR-04, and server-side input validation an
 | Proposed endpoints | Work |
 |---|---|
 | `GET /categories`, `GET /items`, `GET /items/<item_id>` | Browse active categories and listed items. Filter by category and keyword. |
-| `POST /items`, `PATCH /items/<item_id>`, `DELETE /items/<item_id>` | Create, edit, or unlist owned items. Delete items only when they have no request history. |
-| `POST /admin/categories`, `PATCH /admin/categories/<category_id>`, `DELETE /admin/categories/<category_id>` | Create, rename, deactivate, or delete categories. Category deletion requires that no items reference it. |
-| `PATCH /admin/items/<item_id>` | Unlist an item as an administrator. |
+| `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/delete` | Create, edit, or unlist owned items. Delete items only when they have no request history. |
+| `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Create, rename, deactivate, or delete categories. Category deletion requires that no items reference it. |
+| `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator. |
 | `GET /admin/category-demand` | Show item counts and borrowing demand by category (Q-02). |
 
 ### İsmail Köylü — Availability and Requests — Planned
@@ -96,15 +120,15 @@ Owns `availability_period` and `borrow_request`, FR-05 and FR-06, and search per
 
 | Proposed endpoints | Work |
 |---|---|
-| `GET /items/<item_id>/availability`, `POST /items/<item_id>/availability`, `PATCH /items/<item_id>/availability/<period_id>`, `DELETE /items/<item_id>/availability/<period_id>` | View and maintain availability periods. Keep open loans covered when changing a period. |
+| `GET /items/<item_id>/availability`, `POST /items/<item_id>/availability`, `POST /items/<item_id>/availability/<period_id>/edit`, `POST /items/<item_id>/availability/<period_id>/delete` | View and maintain availability periods. Keep open loans covered when changing a period. |
 | `GET /items?start_date=…&end_date=…` | Add date filtering to the catalog endpoint with Mert and exclude conflicting or overdue loans (Q-03). |
 | `POST /requests`, `GET /requests?direction=…` | Submit requests and view incoming or outgoing requests. |
 | `POST /requests/<request_id>/withdraw`, `POST /requests/<request_id>/accept`, `POST /requests/<request_id>/reject` | Withdraw a pending request or record the owner's decision. Call the loan service from the acceptance transaction. |
 
-### Cemşah Aksünger — Loans and Returns — Implemented Loan API
+### Cemşah Aksünger — Loans and Returns — Implemented
 
 Owns `loan` and `loan_event`, FR-07 and FR-08, transaction consistency (NFR-03), and the
-overdue-loan queue (Q-04). The [Loan API](#loan-api) covers pickup, cancellation, returns,
+overdue-loan queue (Q-04). [Loan pages and actions](#loan-pages-and-actions) covers pickup, cancellation, returns,
 and the timeline. Integration with the request acceptance route is planned with İsmail.
 
 ### Muhammed Ahmet Sadi Kerimi — Reviews and Notifications — Planned
@@ -114,9 +138,9 @@ backup, and restore (NFR-07).
 
 | Proposed endpoints | Work |
 |---|---|
-| `POST /loans/<loan_id>/reviews`, `PATCH /reviews/<review_id>`, `DELETE /reviews/<review_id>` | Let each participant review the other once after a completed loan and edit or delete their own review. |
-| `GET /accounts/<account_id>/ratings`, `DELETE /admin/reviews/<review_id>` | Show profile averages by lending or borrowing role (Q-05) and let admins remove inappropriate reviews. |
-| `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/<notification_id>/read`, `DELETE /notifications/<notification_id>` | Show and manage the recipient's notifications and unread count. |
+| `POST /loans/<loan_id>/reviews`, `POST /reviews/<review_id>/edit`, `POST /reviews/<review_id>/delete` | Let each participant review the other once after a completed loan and edit or delete their own review. |
+| `GET /accounts/<account_id>/ratings`, `POST /admin/reviews/<review_id>/delete` | Show profile averages by lending or borrowing role (Q-05) and let admins remove inappropriate reviews. |
+| `GET /notifications`, `POST /notifications/<notification_id>/read`, `POST /notifications/<notification_id>/delete` | Show and manage the recipient's notifications. Render the unread count on the server. |
 
 ## Project status
 - [x] Milestone 1 – Project proposal
@@ -130,21 +154,21 @@ backup, and restore (NFR-07).
 2. Set `DATABASE_URL` to your PostgreSQL connection string and `SECRET_KEY` to a random secret in your shell.
 3. Start Flask with `python -m flask --app app run`.
 
-## Loan API
+## Loan Pages and Actions
 
 Apply the loan migration after `account` and `borrow_request`. The routes also use `item`,
 and loan updates write to `notification`.
 
-The Milestone 3 endpoints return JSON. The API uses the signed Flask session's
-`account_id`, supplied by the team's sign-in flow. After signing in, call
-`GET /loans/csrf-token` with the same session and send its token in the `X-CSRF-Token`
-header for requests that change a loan.
+The loan blueprint uses the signed Flask session's `account_id`. The account blueprint
+and sign-in route are planned. After that integration, visit `/loans/overdue` for the queue
+or `/loans/<loan_id>` for the timeline. The timeline displays the actions available to the
+signed-in participant. A successful action returns a `303` to that timeline. Authorization,
+invalid form submissions, and loan conflicts render HTML error pages with their HTTP status.
 
 | Method and route | Operation |
 |---|---|
-| `GET /loans/csrf-token` | Get the current session's token for loan updates |
 | `GET /loans/<loan_id>` | Loan details and timeline for its participants |
-| `GET /loans/overdue` | Q-04 overdue loans for the current account |
+| `GET /loans/overdue` | Q-04 overdue queue for participants and administrators |
 | `POST /loans/<loan_id>/pickup` | Owner confirms pickup |
 | `POST /loans/<loan_id>/cancel` | Either participant cancels before pickup |
 | `POST /loans/<loan_id>/report-return` | Borrower reports the return |

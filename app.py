@@ -2,9 +2,11 @@ import os
 from contextlib import contextmanager
 from functools import partial
 
-from flask import Flask, jsonify
+from flask import Flask, render_template
 from psycopg import OperationalError
+from werkzeug.exceptions import HTTPException
 
+from csrf import csrf_token
 from db import DatabaseNotConfigured, transaction
 from repositories.loan_notifications import write_loan_notification
 from repositories.loans import LoanRepository
@@ -27,6 +29,7 @@ def create_app(
     )
     if config is not None:
         app.config.update(config)
+    app.add_template_global(csrf_token)
 
     @contextmanager
     def loan_transaction():
@@ -39,6 +42,14 @@ def create_app(
     @app.errorhandler(DatabaseNotConfigured)
     @app.errorhandler(OperationalError)
     def database_unavailable(_error):
-        return jsonify(error="database_unavailable", message="Database is unavailable."), 503
+        return render_template(
+            "error.html", title="Service unavailable", message="Database is unavailable."
+        ), 503
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        response = error.get_response()
+        response.set_data(render_template("error.html", title=error.name, message=error.description))
+        return response
 
     return app

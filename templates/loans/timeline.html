@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% from 'loans/_status.html' import loan_status %}
+
+{% block title %}Loan #{{ loan.loan_id }}{% endblock %}
+
+{% block content %}
+    <p class="muted">Loan #{{ loan.loan_id }}</p>
+    <h1>{{ loan.item_title }}</h1>
+
+    <dl class="loan-summary">
+        <div>
+            <dt>Status</dt>
+            <dd>{{ loan_status(loan.status) }}</dd>
+        </div>
+        <div>
+            <dt>Booked from</dt>
+            <dd><time datetime="{{ loan.start_date }}">{{ loan.start_date }}</time></dd>
+        </div>
+        <div>
+            <dt>Due back</dt>
+            <dd><time datetime="{{ loan.end_date }}">{{ loan.end_date }}</time></dd>
+        </div>
+    </dl>
+
+    {% if loan.is_expired %}
+        <p>The pickup period has ended.</p>
+    {% elif loan.status == 'awaiting_pickup' and not loan.pickup_in_window %}
+        <p>Pickup opens on {{ loan.start_date }}.</p>
+    {% endif %}
+
+    {% if actions %}
+        {% set buttons = {
+            'pickup': ('loans.pickup', 'Confirm pickup'),
+            'cancel': ('loans.cancel', 'Cancel loan'),
+            'report-return': ('loans.report_return', 'Report return'),
+            'confirm-return': ('loans.confirm_return', 'Confirm return')
+        } %}
+        <div class="loan-actions">
+            {% for action in actions %}
+                {% set endpoint, label = buttons[action] %}
+                <form method="post" action="{{ url_for(endpoint, loan_id=loan.loan_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit"{% if action == 'cancel' %} class="secondary"{% endif %}>{{ label }}</button>
+                </form>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <h2>Timeline</h2>
+    {% if loan.events %}
+        <ol class="timeline">
+            {% for event in loan.events %}
+                <li>
+                    <strong>{{ loan_status(event.to_status) }}</strong>
+                    <span class="muted">
+                        {% if event.actor_id == loan.owner_id %}
+                            Owner
+                        {% elif event.actor_id == loan.borrower_id %}
+                            Borrower
+                        {% endif %}
+                        <time datetime="{{ event.occurred_at }}">{{ event.occurred_at | replace('T', ' ') }}</time>
+                    </span>
+                </li>
+            {% endfor %}
+        </ol>
+    {% else %}
+        <p>No activity has been recorded.</p>
+    {% endif %}
+{% endblock %}

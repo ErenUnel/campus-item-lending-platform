@@ -1,0 +1,9 @@
+{% macro loan_status(status) %}
+    {{ {
+        'awaiting_pickup': 'Awaiting pickup',
+        'active': 'On loan',
+        'return_reported': 'Return reported',
+        'completed': 'Completed',
+        'cancelled': 'Cancelled'
+    }[status] }}
+{% endmacro %}
