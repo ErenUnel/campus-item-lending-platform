@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% from 'loans/_status.html' import loan_status %}
+
+{% block title %}Overdue loans{% endblock %}
+
+{% block content %}
+    <h1>Overdue loans</h1>
+    {% if loans %}
+        <div class="table-scroll" role="region" aria-label="Overdue loans" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">Owner</th>
+                        <th scope="col">Borrower</th>
+                        <th scope="col">Due date</th>
+                        <th scope="col">Days late</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Last activity</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for loan in loans %}
+                        <tr>
+                            <th scope="row">
+                                {% if viewer_id in (loan.lender_id, loan.borrower_id) %}
+                                    <a href="{{ url_for('loans.timeline', loan_id=loan.loan_id) }}">{{ loan.item_title }}</a>
+                                {% else %}
+                                    {{ loan.item_title }}
+                                {% endif %}
+                            </th>
+                            <td>{{ loan.lender_name }}</td>
+                            <td>{{ loan.borrower_name }}</td>
+                            <td><time datetime="{{ loan.end_date }}">{{ loan.end_date }}</time></td>
+                            <td>{{ loan.days_late }}</td>
+                            <td>{{ loan_status(loan.status) }}</td>
+                            <td>
+                                {% if loan.last_action_at %}
+                                    {{ loan_status(loan.last_action) }}
+                                    <time class="muted event-time" datetime="{{ loan.last_action_at.isoformat() }}">{{ loan.last_action_at }}</time>
+                                {% else %}
+                                    &mdash;
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p>There are no overdue loans to show.</p>
+    {% endif %}
+{% endblock %}

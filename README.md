@@ -24,4 +24,7 @@ A Flask web application where university students lend and borrow items (calcula
 - [ ] Milestone 3 – Database implementation and Flask app
 - [ ] Milestone 4 – Final demo and documentation
 
-Setup and run instructions will be added in Milestone 3.
+Flask renders the loan timeline and overdue queue as Jinja pages. Loan actions use HTML
+forms with a hidden CSRF token and redirect back to the timeline after submission.
+See [local setup](structure.md#local-development), [the shared form conventions](structure.md#browser-routes-and-forms),
+and [the implemented loan routes](structure.md#loan-pages-and-actions).

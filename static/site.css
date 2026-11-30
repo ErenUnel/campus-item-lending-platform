@@ -1,0 +1,67 @@
+:root {
+    color-scheme: light;
+    font-family: system-ui, sans-serif;
+    line-height: 1.5;
+    color: #182b30;
+    background: #f6f8f8;
+    --accent: #145e53;
+    --border: #d8e2e0;
+}
+
+body { margin: 0; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+h1 { margin: 0 0 1rem; line-height: 1.15; }
+h2 { margin: 2rem 0 0.75rem; }
+
+.container { max-width: 72rem; margin-inline: auto; padding-inline: 1.25rem; }
+.site-header { background: #fff; border-bottom: 1px solid var(--border); }
+.header-inner {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    padding-block: 1rem;
+}
+.site-name { font-weight: 700; }
+main { padding-block: 2rem 3rem; }
+.muted { color: #475b5f; }
+.notice { padding: 0.75rem 1rem; border-radius: 0.4rem; background: #deefe9; }
+
+.loan-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 1rem;
+    max-width: 38rem;
+    padding: 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+}
+.loan-summary dt { font-size: 0.875rem; color: #475b5f; }
+.loan-summary dd { margin: 0.25rem 0 0; font-weight: 600; }
+.loan-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+button {
+    padding: 0.6rem 1rem;
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 0.4rem;
+    cursor: pointer;
+}
+button.secondary { color: #7d2828; background: #fff; border-color: #a86363; }
+:focus-visible { outline: 2px solid #186bba; outline-offset: 2px; }
+
+.timeline { padding-left: 1.5rem; }
+.timeline li { padding: 0.45rem 0; }
+.timeline time { margin-inline-start: 0.25rem; }
+
+.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.5rem; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { text-align: left; vertical-align: top; padding: 0.75rem; }
+thead { background: #e8f1ef; }
+tbody tr + tr { border-top: 1px solid var(--border); }
+.event-time { display: block; }
