@@ -73,7 +73,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 | Mert Alma (planned) | `catalog.py` | `q02_category_demand.sql` | `YYYYMMDDHHMMSS_create_category_and_item.sql` |
 | İsmail Köylü (planned) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `YYYYMMDDHHMMSS_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
-| Muhammed Ahmet Sadi Kerimi (planned) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `YYYYMMDDHHMMSS_create_review_and_notification.sql` |
+| Muhammed Ahmet Sadi Kerimi (in the repo) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `20261201190000_create_review_and_notification.sql` |
 
 ## Team
 | Member | Student ID | Responsibilities | Tables |
@@ -131,16 +131,38 @@ Owns `loan` and `loan_event`, FR-07 and FR-08, transaction consistency (NFR-03),
 overdue-loan queue (Q-04). [Loan pages and actions](#loan-pages-and-actions) covers pickup, cancellation, returns,
 and the timeline. Integration with the request acceptance route is planned with İsmail.
 
-### Muhammed Ahmet Sadi Kerimi — Reviews and Notifications — Planned
+### Muhammed Ahmet Sadi Kerimi — Reviews and Notifications — Implemented
 
 Owns `review` and `notification`, FR-09 and FR-10, usability (NFR-05), and database setup,
 backup, and restore (NFR-07).
 
-| Proposed endpoints | Work |
+Apply `20261201190000_create_review_and_notification.sql` after the loan migration (it also
+uses `account`, `item` and `borrow_request`). A trigger allows a review only from a participant
+of a completed loan, and `UNIQUE (loan_id, author_id)` limits each loan to two reviews.
+
+| Method and route | Operation |
 |---|---|
-| `POST /loans/<loan_id>/reviews`, `POST /reviews/<review_id>/edit`, `POST /reviews/<review_id>/delete` | Let each participant review the other once after a completed loan and edit or delete their own review. |
-| `GET /accounts/<account_id>/ratings`, `POST /admin/reviews/<review_id>/delete` | Show profile averages by lending or borrowing role (Q-05) and let admins remove inappropriate reviews. |
-| `GET /notifications`, `POST /notifications/<notification_id>/read`, `POST /notifications/<notification_id>/delete` | Show and manage the recipient's notifications. Render the unread count on the server. |
+| `GET /loans/<loan_id>/reviews` | Both reviews of a completed loan and the form for the signed-in participant's own review |
+| `POST /loans/<loan_id>/reviews` | Participant reviews the other party once (rating 1–5, optional comment) |
+| `POST /reviews/<review_id>/edit`, `POST /reviews/<review_id>/delete` | Author edits or deletes their own review |
+| `GET /accounts/<account_id>/ratings` | Profile averages as lender and as borrower (Q-05) and the latest received reviews |
+| `POST /admin/reviews/<review_id>/delete` | Administrator removes an inappropriate review |
+| `GET /notifications?page=…` | Recipient's notifications, newest first, 20 per page |
+| `POST /notifications/<notification_id>/read`, `POST /notifications/<notification_id>/open` | Mark as read and stay on the list, or mark as read and open the related loan |
+| `POST /notifications/read-all`, `POST /notifications/<notification_id>/delete` | Mark all as read or remove a notification |
+
+Invalid review input returns `400` with the message beside the field and keeps the entered
+values. Notifications of other users return `404`. The navigation bar shows the unread count
+through the `unread_notification_count()` template global.
+
+To notify a request decision (İsmail), call
+`NotificationRepository(connection).create(recipient_id, request_id, "accepted" | "rejected")`
+on the acceptance or rejection transaction's connection, so the notification commits together
+with the decision. Loan transitions keep using `repositories/loan_notifications.py`.
+
+Configuration and backups (NFR-07): copy [`.env.example`](.env.example) to `.env` for the
+required settings, and follow [docs/backup_restore.md](docs/backup_restore.md) to back up,
+restore and verify the database.
 
 ## Project status
 - [x] Milestone 1 – Project proposal

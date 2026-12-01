@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% from 'notifications/_message.html' import notification_message %}
+
+{% block title %}Notifications{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <h1>Notifications</h1>
+        {% if items %}
+            <form method="post" action="{{ url_for('notifications.mark_all_read') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="page" value="{{ page }}">
+                <button type="submit" class="neutral">Mark all as read</button>
+            </form>
+        {% endif %}
+    </div>
+
+    {% if items %}
+        <ul class="notification-list">
+            {% for notification in items %}
+                <li class="notification{% if not notification.is_read %} unread{% endif %}">
+                    <p class="notification-text">
+                        {% if not notification.is_read %}<span class="visually-hidden">Unread: </span>{% endif %}
+                        {{ notification_message(notification.kind, notification.item_title) }}
+                    </p>
+                    <p class="muted"><time datetime="{{ notification.created_at.isoformat() }}">{{ notification.created_local }}</time></p>
+                    <div class="notification-actions">
+                        {% if notification.loan_id %}
+                            <form method="post" action="{{ url_for('notifications.open_notification', notification_id=notification.notification_id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit">Open loan</button>
+                            </form>
+                        {% endif %}
+                        {% if not notification.is_read %}
+                            <form method="post" action="{{ url_for('notifications.mark_read', notification_id=notification.notification_id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="page" value="{{ page }}">
+                                <button type="submit" class="neutral">Mark as read</button>
+                            </form>
+                        {% endif %}
+                        <form method="post" action="{{ url_for('notifications.delete', notification_id=notification.notification_id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="page" value="{{ page }}">
+                            <button type="submit" class="secondary">Remove</button>
+                        </form>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+
+        {% if page > 1 or has_next %}
+            <nav class="pagination" aria-label="Notification pages">
+                {% if page > 1 %}<a href="{{ url_for('notifications.index', page=page - 1) }}">Newer</a>{% endif %}
+                <span class="muted">Page {{ page }}</span>
+                {% if has_next %}<a href="{{ url_for('notifications.index', page=page + 1) }}">Older</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% elif page > 1 %}
+        <p>There are no notifications on this page. <a href="{{ url_for('notifications.index') }}">Go to the first page</a>.</p>
+    {% else %}
+        <p>You have no notifications.</p>
+    {% endif %}
+{% endblock %}

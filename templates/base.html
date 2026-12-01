@@ -12,6 +12,10 @@
             <span class="site-name">Campus Item Lending</span>
             <nav aria-label="Main navigation">
                 <a href="{{ url_for('loans.overdue') }}"{% if request.endpoint == 'loans.overdue' %} aria-current="page"{% endif %}>Overdue loans</a>
+                {% set unread_count = unread_notification_count() %}
+                {% if unread_count is not none %}
+                    <a href="{{ url_for('notifications.index') }}"{% if request.endpoint == 'notifications.index' %} aria-current="page"{% endif %}>Notifications{% if unread_count %} <span class="badge" aria-label="{{ unread_count }} unread">{{ unread_count if unread_count < 100 else '99+' }}</span>{% endif %}</a>
+                {% endif %}
             </nav>
         </div>
     </header>

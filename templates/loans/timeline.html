@@ -28,6 +28,10 @@
         <p>Pickup opens on {{ loan.start_date }}.</p>
     {% endif %}
 
+    {% if loan.status == 'completed' %}
+        <p><a href="{{ url_for('reviews.loan_reviews', loan_id=loan.loan_id) }}">Reviews for this loan</a></p>
+    {% endif %}
+
     {% if actions %}
         {% set buttons = {
             'pickup': ('loans.pickup', 'Confirm pickup'),
