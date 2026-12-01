@@ -65,3 +65,86 @@ th, td { text-align: left; vertical-align: top; padding: 0.75rem; }
 thead { background: #e8f1ef; }
 tbody tr + tr { border-top: 1px solid var(--border); }
 .event-time { display: block; }
+
+/* Reviews and notifications */
+.badge {
+    display: inline-block;
+    min-width: 1.4em;
+    padding: 0 0.4em;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+    color: #fff;
+    background: #b03a2e;
+    border-radius: 999px;
+}
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.card {
+    padding: 1rem 1.25rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+}
+.card h2 { margin-top: 0; }
+.stacked-form { display: grid; gap: 1rem; max-width: 38rem; }
+.field { display: grid; gap: 0.35rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.field legend, .field > label { font-weight: 600; }
+.field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.6rem;
+    font: inherit;
+    border: 1px solid #9fb3b0;
+    border-radius: 0.4rem;
+}
+.field.has-error textarea { border-color: #b03a2e; }
+.field-error { margin: 0; font-weight: 600; color: #a12b20; }
+.field-hint { margin: 0; font-size: 0.875rem; }
+.rating-options { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.rating-options label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.stacked-form button { justify-self: start; }
+.inline-form { margin-top: 0.75rem; }
+.stars { color: #b7791f; letter-spacing: 0.1em; }
+.review-comment { white-space: pre-line; overflow-wrap: anywhere; }
+.review-list { padding: 0; list-style: none; }
+.review-list .card { margin: 0 0 1rem; }
+
+button.neutral { color: var(--accent); background: #fff; }
+.page-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+.notification-list { padding: 0; margin: 0; list-style: none; }
+.notification {
+    padding: 0.85rem 1rem;
+    margin-bottom: 0.75rem;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--border);
+    border-radius: 0.5rem;
+}
+.notification.unread { background: #f1f8f6; border-left-color: var(--accent); }
+.notification p { margin: 0 0 0.35rem; }
+.notification-text { overflow-wrap: anywhere; }
+.notification-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.notification-actions button { padding: 0.4rem 0.8rem; }
+.pagination { display: flex; gap: 1rem; align-items: baseline; margin-top: 1rem; }
+
+@media (max-width: 480px) {
+    .container { padding-inline: 0.9rem; }
+    .card { padding: 0.9rem; }
+    .rating-options { display: grid; }
+    .notification-actions button { flex: 1 1 auto; }
+}

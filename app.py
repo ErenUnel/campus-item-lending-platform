@@ -10,8 +10,14 @@ from csrf import csrf_token
 from db import DatabaseNotConfigured, transaction
 from repositories.loan_notifications import write_loan_notification
 from repositories.loans import LoanRepository
+from repositories.notifications import NotificationRepository
+from repositories.reviews import ReviewRepository
 from routes.loans import create_loan_blueprint, read_session_account_id
+from routes.notifications import create_notification_blueprint, create_unread_count_reader
+from routes.reviews import create_review_blueprint
 from services.loans import LoanService
+from services.notifications import NotificationService
+from services.reviews import ReviewService
 
 
 def create_app(
@@ -38,6 +44,24 @@ def create_app(
 
     service = LoanService(loan_transaction)
     app.register_blueprint(create_loan_blueprint(service, account_id_reader))
+
+    def repository_transaction(repository_class):
+        @contextmanager
+        def open_repository():
+            with open_transaction(app.config["DATABASE_URL"]) as connection:
+                yield repository_class(connection)
+
+        return open_repository
+
+    review_service = ReviewService(repository_transaction(ReviewRepository))
+    app.register_blueprint(create_review_blueprint(review_service, account_id_reader))
+
+    notification_service = NotificationService(repository_transaction(NotificationRepository))
+    app.register_blueprint(create_notification_blueprint(notification_service, account_id_reader))
+    app.add_template_global(
+        create_unread_count_reader(notification_service, account_id_reader),
+        "unread_notification_count",
+    )
 
     @app.errorhandler(DatabaseNotConfigured)
     @app.errorhandler(OperationalError)

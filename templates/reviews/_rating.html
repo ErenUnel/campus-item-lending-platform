@@ -1,0 +1,15 @@
+{% macro rating_stars(rating) %}
+    <span class="rating" aria-label="{{ rating }} out of 5">
+        <span class="stars" aria-hidden="true">{{ '★' * rating }}{{ '☆' * (5 - rating) }}</span>
+        <span class="muted">{{ rating }}/5</span>
+    </span>
+{% endmacro %}
+
+{% macro rating_summary(review_count, average_rating) %}
+    {% if review_count %}
+        <strong>{{ '%.2f' | format(average_rating) }}</strong>
+        <span class="muted">/ 5 · {{ review_count }} review{{ '' if review_count == 1 else 's' }}</span>
+    {% else %}
+        <span class="muted">Unrated</span>
+    {% endif %}
+{% endmacro %}

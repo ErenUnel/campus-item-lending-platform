@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% from 'reviews/_rating.html' import rating_stars %}
+
+{% block title %}Reviews · {{ loan.item_title }}{% endblock %}
+
+{% block content %}
+    <p class="muted"><a href="{{ url_for('loans.timeline', loan_id=loan.loan_id) }}">Loan #{{ loan.loan_id }}</a></p>
+    <h1>Reviews · {{ loan.item_title }}</h1>
+
+    {% if loan.status != 'completed' %}
+        <p>Reviews open after the owner confirms the return.</p>
+    {% else %}
+        <section class="card" aria-labelledby="own-review-heading">
+            <h2 id="own-review-heading">Your review of {{ other_party_name }}</h2>
+            <p class="muted">You are rating them as the {{ other_party_role }} of this loan.</p>
+
+            {% if own_review %}
+                {% set form_action = url_for('reviews.edit_review', review_id=own_review.review_id) %}
+            {% else %}
+                {% set form_action = url_for('reviews.create_review', loan_id=loan.loan_id) %}
+            {% endif %}
+
+            <form method="post" action="{{ form_action }}" class="stacked-form" novalidate>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <fieldset class="field{% if errors.rating %} has-error{% endif %}"
+                          {% if errors.rating %}aria-describedby="rating-error"{% endif %}>
+                    <legend>Rating</legend>
+                    <div class="rating-options">
+                        {% for value, label in [('5', 'Excellent'), ('4', 'Good'), ('3', 'Okay'), ('2', 'Poor'), ('1', 'Very poor')] %}
+                            <label>
+                                <input type="radio" name="rating" value="{{ value }}"
+                                       {% if values.rating == value %}checked{% endif %}>
+                                {{ value }} – {{ label }}
+                            </label>
+                        {% endfor %}
+                    </div>
+                    {% if errors.rating %}
+                        <p class="field-error" id="rating-error">{{ errors.rating }}</p>
+                    {% endif %}
+                </fieldset>
+
+                <div class="field{% if errors.comment %} has-error{% endif %}">
+                    <label for="comment">Comment <span class="muted">(optional)</span></label>
+                    <textarea id="comment" name="comment" rows="4"
+                              {% if errors.comment %}aria-invalid="true" aria-describedby="comment-error"{% else %}aria-describedby="comment-hint"{% endif %}>{{ values.comment }}</textarea>
+                    {% if errors.comment %}
+                        <p class="field-error" id="comment-error">{{ errors.comment }}</p>
+                    {% else %}
+                        <p class="muted field-hint" id="comment-hint">Up to {{ comment_max_length }} characters.</p>
+                    {% endif %}
+                </div>
+
+                <button type="submit">{{ 'Update review' if own_review else 'Submit review' }}</button>
+            </form>
+
+            {% if own_review %}
+                <form method="post" action="{{ url_for('reviews.delete_review', review_id=own_review.review_id) }}" class="inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="secondary">Delete review</button>
+                </form>
+            {% endif %}
+        </section>
+
+        <section class="card" aria-labelledby="other-review-heading">
+            <h2 id="other-review-heading">{{ other_party_name }}'s review of you</h2>
+            {% if other_review %}
+                <p>{{ rating_stars(other_review.rating) }}</p>
+                {% if other_review.comment %}<p class="review-comment">{{ other_review.comment }}</p>{% endif %}
+                <p class="muted"><time datetime="{{ other_review.created_on }}">{{ other_review.created_on }}</time></p>
+            {% else %}
+                <p class="muted">{{ other_party_name }} has not reviewed you yet.</p>
+            {% endif %}
+        </section>
+    {% endif %}
+
+    <p><a href="{{ url_for('reviews.profile_ratings', account_id=other_party_id) }}">See {{ other_party_name }}'s ratings</a></p>
+{% endblock %}

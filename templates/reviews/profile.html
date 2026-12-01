@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from 'reviews/_rating.html' import rating_stars, rating_summary %}
+
+{% block title %}Ratings · {{ profile.full_name }}{% endblock %}
+
+{% block content %}
+    <h1>{{ profile.full_name }}</h1>
+    <p>{{ rating_summary(profile.review_count, profile.overall_rating) }}</p>
+
+    <dl class="loan-summary">
+        {% for row in profile.ratings %}
+            <div>
+                <dt>As {{ row.role }}</dt>
+                <dd>{{ rating_summary(row.review_count, row.average_rating) }}</dd>
+            </div>
+        {% endfor %}
+    </dl>
+
+    <h2>Recent reviews</h2>
+    {% if profile.received_reviews %}
+        <ul class="review-list">
+            {% for review in profile.received_reviews %}
+                <li class="card">
+                    <p>{{ rating_stars(review.rating) }}</p>
+                    {% if review.comment %}<p class="review-comment">{{ review.comment }}</p>{% endif %}
+                    <p class="muted">
+                        {{ review.author_name }} · as {{ review.reviewed_role }} of {{ review.item_title }} ·
+                        <time datetime="{{ review.created_on }}">{{ review.created_on }}</time>
+                    </p>
+                    {% if profile.viewer_is_admin %}
+                        <form method="post" action="{{ url_for('reviews.admin_delete_review', review_id=review.review_id) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="secondary">Remove review</button>
+                        </form>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="muted">No reviews yet.</p>
+    {% endif %}
+{% endblock %}

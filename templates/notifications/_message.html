@@ -1,0 +1,15 @@
+{% macro notification_message(kind, item_title) %}
+    {%- if kind == 'accepted' -%}
+        Your request for <strong>{{ item_title }}</strong> was accepted.
+    {%- elif kind == 'rejected' -%}
+        Your request for <strong>{{ item_title }}</strong> was rejected.
+    {%- elif kind == 'pickup' -%}
+        The owner confirmed that you picked up <strong>{{ item_title }}</strong>.
+    {%- elif kind == 'return_reported' -%}
+        The borrower reported returning <strong>{{ item_title }}</strong>. Please confirm the return.
+    {%- elif kind == 'returned' -%}
+        The return of <strong>{{ item_title }}</strong> was confirmed. You can now leave a review.
+    {%- elif kind == 'cancelled' -%}
+        The loan of <strong>{{ item_title }}</strong> was cancelled.
+    {%- endif -%}
+{% endmacro %}
