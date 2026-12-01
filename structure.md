@@ -160,6 +160,10 @@ To notify a request decision (İsmail), call
 on the acceptance or rejection transaction's connection, so the notification commits together
 with the decision. Loan transitions keep using `repositories/loan_notifications.py`.
 
+Configuration and backups (NFR-07): copy [`.env.example`](.env.example) to `.env` for the
+required settings, and follow [docs/backup_restore.md](docs/backup_restore.md) to back up,
+restore and verify the database.
+
 ## Project status
 - [x] Milestone 1 – Project proposal
 - [x] Milestone 2 – ER diagram and data model design

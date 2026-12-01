@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Database backups (NFR-07): contain account data, never commit
+backups/
+*.dump
