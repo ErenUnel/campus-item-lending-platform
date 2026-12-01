@@ -69,7 +69,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 
 | Owner | Python module names | Query file | Migration file |
 |---|---|---|---|
-| Eren Ünel (planned) | `accounts.py` | `q01_account_loan_history.sql` | `YYYYMMDDHHMMSS_create_account_and_contact_preference.sql` |
+| Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
 | Mert Alma (planned) | `catalog.py` | `q02_category_demand.sql` | `YYYYMMDDHHMMSS_create_category_and_item.sql` |
 | İsmail Köylü (planned) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `YYYYMMDDHHMMSS_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
@@ -90,17 +90,44 @@ The responsibilities and query IDs follow Milestones 1 and 2. The endpoint paths
 **Planned** are proposed for team integration. [Loan pages and actions](#loan-pages-and-actions)
 lists the current Flask routes.
 
-### Eren Ünel — Accounts and Authentication — Planned
+### Eren Ünel — Accounts and Authentication — Implemented
 
 Owns `account` and `contact_preference`, FR-01 and FR-02, authentication and role checks
 (NFR-01), and project setup and maintainability (NFR-06).
 
-| Proposed endpoints | Work |
+Apply `20261129200000_create_account_and_contact_preference.sql` first: every other table
+references `account`. A deferred constraint trigger checks at commit that every account has a
+contact preference, so registration inserts both rows in one transaction.
+
+| Method and route | Operation |
 |---|---|
-| `GET /auth/register`, `POST /auth/register`, `GET /auth/login`, `POST /auth/login`, `POST /auth/logout` | Render the sign-in and registration forms, register an account and its contact preference, verify the password hash, and manage the Flask session. |
-| `GET /account`, `POST /account/edit`, `POST /account/close` | View or update the current profile and contact method. Close the account when it has no open loans and preserve its history. |
-| `GET /account/history` | Show lending and borrowing history in one result (Q-01). |
-| `GET /admin/accounts`, `POST /admin/accounts/<account_id>/status`, `POST /admin/accounts/<account_id>/delete` | List and activate or deactivate accounts. Delete an account only when its request and loan history is empty. |
+| `GET /` | Redirect to the profile when signed in, otherwise to the sign-in page |
+| `GET /auth/register`, `POST /auth/register` | Register with student number, `@itu.edu.tr` e-mail, name, password and contact method; signs the user in |
+| `GET /auth/login`, `POST /auth/login`, `POST /auth/logout` | Sign in with e-mail and password (closed accounts are refused) and sign out |
+| `GET /account`, `POST /account/edit` | View the profile; change the name and contact method |
+| `POST /account/close` | Close the account after password confirmation (rules below) |
+| `GET /account/history` | Lending and borrowing history in one list (Q-01) |
+| `GET /admin/accounts?status=all\|active\|inactive` | Administrators list accounts |
+| `POST /admin/accounts/<account_id>/status`, `POST /admin/accounts/<account_id>/delete` | Activate or deactivate an account; delete an account without history |
+
+Closing or deactivating is refused while the account has an `awaiting_pickup`, `active` or
+`return_reported` loan in either role. Otherwise, in one transaction, its pending requests are
+withdrawn, pending requests for its items are rejected (the borrowers are notified), its items
+are unlisted and `is_active` becomes `FALSE`. An account can be deleted only if it never
+submitted a request and none of its items was ever requested; its unused items (and their
+availability windows, via `ON DELETE CASCADE`) are deleted with it.
+
+For other features:
+
+- `g.current_account` (and `current_account` in every template) is the signed-in active
+  account with `account_id`, `full_name`, `role`, `email` and `contact_method`, or `None`. It
+  is loaded before every request; a session whose account was closed or deleted is cleared,
+  so the other blueprints treat it as signed out.
+- Passwords are stored with `werkzeug.security.generate_password_hash` (salted scrypt).
+- Registration always creates students. Make the first administrator in SQL:
+  `UPDATE public.account SET role = 'admin' WHERE email = '…@itu.edu.tr';`
+- İsmail: the acceptance transaction should re-check `is_active` for both accounts after
+  locking the item, because closing an account takes the same item locks.
 
 ### Mert Alma — Catalog and Categories — Planned
 

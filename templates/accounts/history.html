@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% from 'accounts/_fields.html' import loan_status_label %}
+
+{% block title %}My history{% endblock %}
+
+{% block content %}
+    <h1>My lending and borrowing history</h1>
+    {% if loans %}
+        <div class="table-scroll" role="region" aria-label="Loan history" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">My role</th>
+                        <th scope="col">Other participant</th>
+                        <th scope="col">From</th>
+                        <th scope="col">Due back</th>
+                        <th scope="col">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for loan in loans %}
+                        <tr>
+                            <th scope="row"><a href="{{ url_for('loans.timeline', loan_id=loan.loan_id) }}">{{ loan.item_title }}</a></th>
+                            <td>{{ 'Lender' if loan.role == 'lender' else 'Borrower' }}</td>
+                            <td><a href="{{ url_for('reviews.profile_ratings', account_id=loan.other_party_id) }}">{{ loan.other_party_name }}</a></td>
+                            <td><time datetime="{{ loan.start_date.isoformat() }}">{{ loan.start_date.strftime('%d.%m.%Y') }}</time></td>
+                            <td><time datetime="{{ loan.end_date.isoformat() }}">{{ loan.end_date.strftime('%d.%m.%Y') }}</time></td>
+                            <td>
+                                {{ loan_status_label(loan.status) }}
+                                {% if loan.is_overdue %}<span class="badge">Overdue</span>{% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p>You have not lent or borrowed anything yet.</p>
+    {% endif %}
+{% endblock %}
