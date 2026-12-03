@@ -27,7 +27,7 @@
     {% elif admin and item.is_listed %}
         {{ action('catalog.admin_unlist', 'Unlist as administrator', 'item_id', item.item_id) }}
     {% elif visible and catalog_has_endpoint('availability.search') %}
-        <a href="{{ url_for('availability.search', q=item.title[:100], category_id=item.category_id) }}">Find borrowing dates</a>
+        <a href="{{ url_for('availability.search', item_id=item.item_id) }}">Find borrowing dates</a>
     {% endif %}
 </div>
 {% endblock %}

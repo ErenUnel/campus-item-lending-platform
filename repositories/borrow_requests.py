@@ -180,7 +180,6 @@ class BorrowRequestRepository:
                    br.status, i.owner_id, i.is_listed,
                    owner.is_active AS owner_active,
                    borrower.is_active AS borrower_active,
-                   c.is_active AS category_active,
                    EXISTS (
                        SELECT 1
                        FROM public.availability_period AS ap
@@ -193,11 +192,23 @@ class BorrowRequestRepository:
             JOIN public.item AS i ON i.item_id = br.item_id
             JOIN public.account AS owner ON owner.account_id = i.owner_id
             JOIN public.account AS borrower ON borrower.account_id = br.borrower_id
-            JOIN public.category AS c ON c.category_id = i.category_id
             WHERE br.request_id = %s
             FOR UPDATE OF br
             """,
             (request_id,),
+        )
+
+    def lock_category_for_item(self, item_id):
+        """Read the category under a lock that conflicts with deactivation until commit."""
+        return self._fetchone(
+            """
+            SELECT c.is_active
+            FROM public.item AS i
+            JOIN public.category AS c ON c.category_id = i.category_id
+            WHERE i.item_id = %s
+            FOR SHARE OF c
+            """,
+            (item_id,),
         )
 
     def set_decision(self, request_id, status, decided_at):

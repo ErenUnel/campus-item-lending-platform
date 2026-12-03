@@ -8,8 +8,16 @@
         <a href="{{ url_for('requests.index', direction='outgoing') }}">My requests</a>
     </div>
     <p class="muted">Choose the days you need the item. Only items offered for the whole period and not booked by someone else are shown.</p>
+    {% if errors.item_id %}
+        <p class="field-error" role="alert">{{ errors.item_id }}</p>
+    {% elif values.item_id %}
+        <p>Searching this listing only. <a href="{{ url_for('availability.search') }}">Search all listings</a></p>
+    {% endif %}
 
     <form method="get" action="{{ url_for('availability.search') }}" class="stacked-form card" novalidate>
+        {% if values.item_id and not errors.item_id %}
+            <input type="hidden" name="item_id" value="{{ values.item_id }}">
+        {% endif %}
         {% for name, label in [('start_date', 'First day'), ('end_date', 'Last day')] %}
             <div class="field{% if errors[name] %} has-error{% endif %}">
                 <label for="search-{{ name }}">{{ label }}</label>
@@ -82,6 +90,7 @@
                                     <form method="post" action="{{ url_for('requests.submit') }}">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <input type="hidden" name="item_id" value="{{ item.item_id }}">
+                                        <input type="hidden" name="search_item_id" value="{{ values.item_id }}">
                                         <input type="hidden" name="start_date" value="{{ values.start_date }}">
                                         <input type="hidden" name="end_date" value="{{ values.end_date }}">
                                         <input type="hidden" name="category_id" value="{{ values.category_id }}">
@@ -101,6 +110,7 @@
                     'start_date': values.start_date,
                     'end_date': values.end_date,
                     'category_id': values.category_id or none,
+                    'item_id': values.item_id or none,
                     'q': values.q or none,
                 } %}
                 <nav class="pagination" aria-label="Result pages">
@@ -114,7 +124,11 @@
                 </nav>
             {% endif %}
         {% else %}
-            <p>No item is free for these dates. Try other dates or remove a filter.</p>
+            {% if values.item_id %}
+                <p>This listing is unavailable for these dates. Try other dates.</p>
+            {% else %}
+                <p>No item is free for these dates. Try other dates or remove a filter.</p>
+            {% endif %}
         {% endif %}
     {% endif %}
 {% endblock %}
