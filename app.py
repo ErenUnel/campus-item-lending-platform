@@ -8,6 +8,8 @@ from werkzeug.exceptions import HTTPException
 
 from csrf import csrf_token
 from db import DatabaseNotConfigured, transaction
+from repositories.availability import AvailabilityRepository
+from repositories.borrow_requests import BorrowRequestRepository
 from repositories.loan_notifications import write_loan_notification
 from repositories.accounts import AccountRepository
 from repositories.loans import LoanRepository
@@ -15,10 +17,14 @@ from repositories.notifications import NotificationRepository
 from repositories.reviews import ReviewRepository
 from routes.accounts import create_account_blueprint
 from routes.loans import create_loan_blueprint, read_session_account_id
+from routes.availability import create_availability_blueprint
+from routes.borrow_requests import create_borrow_request_blueprint
 from routes.notifications import create_notification_blueprint, create_unread_count_reader
 from routes.reviews import create_review_blueprint
 from services.accounts import AccountService
 from services.loans import LoanService
+from services.availability import AvailabilityService
+from services.borrow_requests import BorrowRequestService
 from services.notifications import NotificationService
 from services.reviews import ReviewService
 
@@ -72,6 +78,27 @@ def create_app(
     app.add_template_global(
         create_unread_count_reader(notification_service, account_id_reader),
         "unread_notification_count",
+    )
+
+    # Availability windows and the date search (FR-05, Q-03).
+    availability_service = AvailabilityService(repository_transaction(AvailabilityRepository))
+    app.register_blueprint(create_availability_blueprint(availability_service, account_id_reader))
+
+    # Borrow requests (FR-06). Accepting a request opens the loan and notifies the borrower in
+    # the same transaction, so the three repositories share one connection.
+    @contextmanager
+    def request_transaction():
+        with open_transaction(app.config["DATABASE_URL"]) as connection:
+            yield (
+                BorrowRequestRepository(connection),
+                LoanRepository(connection),
+                NotificationRepository(connection),
+            )
+
+    app.register_blueprint(
+        create_borrow_request_blueprint(
+            BorrowRequestService(request_transaction), availability_service, account_id_reader
+        )
     )
 
     @app.errorhandler(DatabaseNotConfigured)

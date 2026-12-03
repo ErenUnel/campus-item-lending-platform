@@ -37,6 +37,8 @@ campus-item-lending-platform/
 ├── supabase/
 │   └── migrations/             # Versioned PostgreSQL schema changes
 │       └── 20261129205600_create_loan_and_loan_event.sql
+├── seeds/                      # Sample data scripts (python -m seeds.<name>)
+├── benchmarks/                 # Performance measurements (NFR-04)
 └── requirements.txt            # Python dependencies
 ```
 
@@ -71,7 +73,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 |---|---|---|---|
 | Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
 | Mert Alma (planned) | `catalog.py` | `q02_category_demand.sql` | `YYYYMMDDHHMMSS_create_category_and_item.sql` |
-| İsmail Köylü (planned) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `YYYYMMDDHHMMSS_create_availability_period_and_borrow_request.sql` |
+| İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
 | Muhammed Ahmet Sadi Kerimi (in the repo) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `20261201190000_create_review_and_notification.sql` |
 
@@ -143,16 +145,49 @@ Owns `category` and `item`, FR-03 and FR-04, and server-side input validation an
 | `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator. |
 | `GET /admin/category-demand` | Show item counts and borrowing demand by category (Q-02). |
 
-### İsmail Köylü — Availability and Requests — Planned
+### İsmail Köylü — Availability and Requests — Implemented
 
 Owns `availability_period` and `borrow_request`, FR-05 and FR-06, and search performance (NFR-04).
 
-| Proposed endpoints | Work |
+Apply `20261129202000_create_availability_period_and_borrow_request.sql` after the account and
+category/item migrations and before the loan migration; Mert's category/item migration needs a
+timestamp between `20261129200000` and `20261129202000`. If `account`, `category` or `item` is
+missing, the migration stops with a message that names the missing tables. It enables
+`btree_gist` for the exclusion constraint that keeps the windows of one item from overlapping.
+A trigger rejects requests for one's own item, keeps the item, borrower and dates of a request
+fixed, and allows status changes only from `pending`.
+
+| Method and route | Operation |
 |---|---|
-| `GET /items/<item_id>/availability`, `POST /items/<item_id>/availability`, `POST /items/<item_id>/availability/<period_id>/edit`, `POST /items/<item_id>/availability/<period_id>/delete` | View and maintain availability periods. Keep open loans covered when changing a period. |
-| `GET /items?start_date=…&end_date=…` | Add date filtering to the catalog endpoint with Mert and exclude conflicting or overdue loans (Q-03). |
-| `POST /requests`, `GET /requests?direction=…` | Submit requests and view incoming or outgoing requests. |
-| `POST /requests/<request_id>/withdraw`, `POST /requests/<request_id>/accept`, `POST /requests/<request_id>/reject` | Withdraw a pending request or record the owner's decision. Call the loan service from the acceptance transaction. |
+| `GET /availability?page=…` | The signed-in owner's items (25 per page) with the next window, upcoming windows and pending requests; links to each item's availability page, also before anybody has requested the item |
+| `GET /items/<item_id>/availability` | The owner's windows and the accepted bookings that the windows must keep covered |
+| `POST /items/<item_id>/availability` | Add a window (not in the past, no overlap; a touching window is merged into it) |
+| `POST /items/<item_id>/availability/<period_id>/edit`, `POST /items/<item_id>/availability/<period_id>/delete` | Change or remove a window; refused (`409`) if an open loan would be left outside every window |
+| `GET /items/available?start_date=…&end_date=…&category_id=…&q=…&page=…` | Items free for the whole range (Q-03), 50 per page with the total number of matches, each with a Request button. Can move into Mert's `/items` catalog later. |
+| `POST /requests` | Send a request for dates inside one window (not for one's own item, no overlapping pending request of one's own, not for dates of an open loan or while the item is overdue) |
+| `GET /requests?direction=incoming\|outgoing&page=…` | Requests for my items or sent by me, pending first, 25 per page |
+| `POST /requests/<request_id>/withdraw` | Borrower withdraws a pending request |
+| `POST /requests/<request_id>/accept` | Owner accepts; opens the loan and redirects to its timeline |
+| `POST /requests/<request_id>/reject` | Owner rejects; the borrower is notified |
+
+The main menu shows **Find items**, **Requests** and **My availability** to signed-in users.
+
+Every change to windows or decisions locks the item row first, like the loan transitions.
+Sending a request locks the borrower's account row (`FOR SHARE`) and then the item row
+(`FOR UPDATE`), the same order as closing an account. So a request is either committed before
+the account starts closing (and is withdrawn by it) or sees the closed account, and two
+requests for the same item are checked one after the other (no duplicate pending request, no
+request for dates booked in the meantime). Accepting runs in one transaction: lock the item, lock the request and re-check that it is
+pending, its dates have not passed, the item is listed, both accounts and the category are
+active and one window covers the dates; then mark it accepted, call `open_accepted_loan`
+(rejects overlapping open loans and overdue items), notify the borrower, and reject and notify
+the other pending requests that overlap the accepted dates. Any error rolls back all of it.
+
+Sample data: `python -m seeds.availability_and_requests` fills both tables on a database that
+already has accounts, categories and items (about 2,000 windows and 10,000 requests). Accepted
+requests get their loan, loan events and notifications with statuses that match the dates, so
+the data passes the checks the script runs at the end. Performance (NFR-04):
+`python -m benchmarks.nfr04_search`, results in [docs/nfr04_search_performance.md](docs/nfr04_search_performance.md).
 
 ### Cemşah Aksünger — Loans and Returns — Implemented
 

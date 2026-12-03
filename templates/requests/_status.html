@@ -1,0 +1,8 @@
+{% macro request_status(status) %}
+    {{ {
+        'pending': 'Pending',
+        'withdrawn': 'Withdrawn',
+        'accepted': 'Accepted',
+        'rejected': 'Rejected'
+    }[status] }}
+{% endmacro %}

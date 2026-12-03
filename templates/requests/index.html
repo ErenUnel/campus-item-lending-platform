@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% from 'requests/_status.html' import request_status %}
+
+{% block title %}{{ 'Incoming' if direction == 'incoming' else 'My' }} requests{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <h1>Borrow requests</h1>
+        <a href="{{ url_for('availability.search') }}">Find available items</a>
+    </div>
+
+    <nav class="loan-actions" aria-label="Request lists">
+        <a href="{{ url_for('requests.index', direction='incoming') }}"{% if direction == 'incoming' %} aria-current="page"{% endif %}>For my items</a>
+        <a href="{{ url_for('requests.index', direction='outgoing') }}"{% if direction == 'outgoing' %} aria-current="page"{% endif %}>Sent by me</a>
+    </nav>
+
+    {% if items %}
+        <div class="table-scroll" role="region" aria-label="Borrow requests" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">{{ 'Borrower' if direction == 'incoming' else 'Owner' }}</th>
+                        <th scope="col">From</th>
+                        <th scope="col">Due back</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in items %}
+                        <tr>
+                            <th scope="row">
+                                {{ row.item_title }}
+                                {% if direction == 'incoming' %}
+                                    <a class="event-time" href="{{ url_for('availability.manage', item_id=row.item_id) }}">Availability</a>
+                                {% endif %}
+                            </th>
+                            <td><a href="{{ url_for('reviews.profile_ratings', account_id=row.other_party_id) }}">{{ row.other_party_name }}</a></td>
+                            <td><time datetime="{{ row.start_date }}">{{ row.start_date }}</time></td>
+                            <td><time datetime="{{ row.end_date }}">{{ row.end_date }}</time></td>
+                            <td>
+                                {{ request_status(row.status) }}
+                                {% if row.is_expired %}<span class="muted event-time">Dates have passed</span>{% endif %}
+                                {% if row.has_conflict %}<span class="muted event-time">Overlaps an accepted booking</span>{% endif %}
+                            </td>
+                            <td>
+                                <div class="loan-actions">
+                                    {% if row.loan_id %}
+                                        <a href="{{ url_for('loans.timeline', loan_id=row.loan_id) }}">Open loan</a>
+                                    {% endif %}
+                                    {% if row.status == 'pending' and direction == 'incoming' %}
+                                        {% if not row.is_expired and not row.has_conflict %}
+                                            <form method="post" action="{{ url_for('requests.accept', request_id=row.request_id) }}">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button type="submit">Accept</button>
+                                            </form>
+                                        {% endif %}
+                                        <form method="post" action="{{ url_for('requests.reject', request_id=row.request_id) }}">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <input type="hidden" name="page" value="{{ page }}">
+                                            <button type="submit" class="secondary">Reject</button>
+                                        </form>
+                                    {% elif row.status == 'pending' %}
+                                        <form method="post" action="{{ url_for('requests.withdraw', request_id=row.request_id) }}">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <input type="hidden" name="page" value="{{ page }}">
+                                            <button type="submit" class="secondary">Withdraw</button>
+                                        </form>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <nav class="pagination" aria-label="Pages">
+            {% if page > 1 %}
+                <a href="{{ url_for('requests.index', direction=direction, page=page - 1) }}">Newer</a>
+            {% endif %}
+            <span class="muted">Page {{ page }}</span>
+            {% if has_next %}
+                <a href="{{ url_for('requests.index', direction=direction, page=page + 1) }}">Older</a>
+            {% endif %}
+        </nav>
+    {% else %}
+        {% if direction == 'incoming' %}
+            <p>Nobody has requested your items yet.</p>
+        {% else %}
+            <p>You have not sent any requests. <a href="{{ url_for('availability.search') }}">Find an item to borrow</a>.</p>
+        {% endif %}
+    {% endif %}
+{% endblock %}
