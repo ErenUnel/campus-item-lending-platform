@@ -1,0 +1,45 @@
+{# Shared form helpers for the account pages. #}
+{% macro text_field(name, label, values, errors, type='text', hint=None, autocomplete=None, maxlength=None) %}
+    <div class="field{% if errors[name] %} has-error{% endif %}">
+        <label for="{{ name }}">{{ label }}</label>
+        <input id="{{ name }}" name="{{ name }}" type="{{ type }}"
+               {% if type != 'password' %}value="{{ values.get(name, '') }}"{% endif %}
+               {% if autocomplete %}autocomplete="{{ autocomplete }}"{% endif %}
+               {% if maxlength %}maxlength="{{ maxlength }}"{% endif %}
+               {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %}aria-describedby="{{ name }}-hint"{% endif %}>
+        {% if errors[name] %}
+            <p class="field-error" id="{{ name }}-error">{{ errors[name] }}</p>
+        {% elif hint %}
+            <p class="muted field-hint" id="{{ name }}-hint">{{ hint }}</p>
+        {% endif %}
+    </div>
+{% endmacro %}
+
+{% macro contact_method_field(contact_methods, values, errors) %}
+    <fieldset class="field{% if errors.contact_method %} has-error{% endif %}"
+              {% if errors.contact_method %}aria-describedby="contact_method-error"{% endif %}>
+        <legend>Pickup contact</legend>
+        <div class="choice-list">
+            {% for value, label in contact_methods.items() %}
+                <label>
+                    <input type="radio" name="contact_method" value="{{ value }}"
+                           {% if values.contact_method == value %}checked{% endif %}>
+                    {{ label }}
+                </label>
+            {% endfor %}
+        </div>
+        {% if errors.contact_method %}
+            <p class="field-error" id="contact_method-error">{{ errors.contact_method }}</p>
+        {% endif %}
+    </fieldset>
+{% endmacro %}
+
+{% macro loan_status_label(status) -%}
+    {{ {
+        'awaiting_pickup': 'Awaiting pickup',
+        'active': 'On loan',
+        'return_reported': 'Return reported',
+        'completed': 'Completed',
+        'cancelled': 'Cancelled'
+    }[status] }}
+{%- endmacro %}

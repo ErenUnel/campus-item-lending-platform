@@ -22,6 +22,18 @@
         </div>
     </dl>
 
+    <section class="card contact-card" aria-labelledby="contact-heading">
+        <h2 id="contact-heading">{{ 'Borrower' if loan.other_party_id == loan.borrower_id else 'Lender' }}</h2>
+        <p><a href="{{ url_for('reviews.profile_ratings', account_id=loan.other_party_id) }}">{{ loan.other_party_name }}</a></p>
+        {% if loan.status in ('awaiting_pickup', 'active', 'return_reported') %}
+            {% if loan.other_party_email %}
+                <p>Contact: <a href="mailto:{{ loan.other_party_email }}">{{ loan.other_party_email }}</a></p>
+            {% else %}
+                <p class="muted">{{ loan.other_party_name }} prefers to meet at the item's pickup location.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+
     {% if loan.is_expired %}
         <p>The pickup period has ended.</p>
     {% elif loan.status == 'awaiting_pickup' and not loan.pickup_in_window %}

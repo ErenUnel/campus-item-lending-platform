@@ -9,12 +9,28 @@
 <body>
     <header class="site-header">
         <div class="container header-inner">
-            <span class="site-name">Campus Item Lending</span>
+            <a class="site-name" href="{{ url_for('accounts.home') }}">Campus Item Lending</a>
             <nav aria-label="Main navigation">
-                <a href="{{ url_for('loans.overdue') }}"{% if request.endpoint == 'loans.overdue' %} aria-current="page"{% endif %}>Overdue loans</a>
-                {% set unread_count = unread_notification_count() %}
-                {% if unread_count is not none %}
-                    <a href="{{ url_for('notifications.index') }}"{% if request.endpoint == 'notifications.index' %} aria-current="page"{% endif %}>Notifications{% if unread_count %} <span class="badge" aria-label="{{ unread_count }} unread">{{ unread_count if unread_count < 100 else '99+' }}</span>{% endif %}</a>
+                {% if current_account %}
+                    <a href="{{ url_for('availability.search') }}"{% if request.endpoint == 'availability.search' %} aria-current="page"{% endif %}>Find items</a>
+                    <a href="{{ url_for('requests.index') }}"{% if request.endpoint == 'requests.index' %} aria-current="page"{% endif %}>Requests</a>
+                    <a href="{{ url_for('availability.my_items') }}"{% if request.endpoint in ('availability.my_items', 'availability.manage') %} aria-current="page"{% endif %}>My availability</a>
+                    <a href="{{ url_for('loans.overdue') }}"{% if request.endpoint == 'loans.overdue' %} aria-current="page"{% endif %}>Overdue loans</a>
+                    {% set unread_count = unread_notification_count() %}
+                    {% if unread_count is not none %}
+                        <a href="{{ url_for('notifications.index') }}"{% if request.endpoint == 'notifications.index' %} aria-current="page"{% endif %}>Notifications{% if unread_count %} <span class="badge" aria-label="{{ unread_count }} unread">{{ unread_count if unread_count < 100 else '99+' }}</span>{% endif %}</a>
+                    {% endif %}
+                    {% if current_account.role == 'admin' %}
+                        <a href="{{ url_for('accounts.admin_accounts') }}"{% if request.endpoint == 'accounts.admin_accounts' %} aria-current="page"{% endif %}>Accounts</a>
+                    {% endif %}
+                    <a href="{{ url_for('accounts.profile') }}"{% if request.endpoint == 'accounts.profile' %} aria-current="page"{% endif %}>{{ current_account.full_name }}</a>
+                    <form method="post" action="{{ url_for('accounts.logout') }}" class="nav-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="link-button">Sign out</button>
+                    </form>
+                {% else %}
+                    <a href="{{ url_for('accounts.login') }}"{% if request.endpoint == 'accounts.login' %} aria-current="page"{% endif %}>Sign in</a>
+                    <a href="{{ url_for('accounts.register') }}"{% if request.endpoint == 'accounts.register' %} aria-current="page"{% endif %}>Register</a>
                 {% endif %}
                 {% if current_account is not defined %}
                     {% set current_account = session.get('account_id') %}

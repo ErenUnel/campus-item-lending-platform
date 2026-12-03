@@ -1,0 +1,16 @@
+{# Start and end date inputs with the error beside each field (NFR-05). #}
+{% macro date_range_fields(prefix, values, errors, min_date=None) %}
+    {% for name, label in [('start_date', 'First day'), ('end_date', 'Last day')] %}
+        {% set field_id = prefix ~ '-' ~ name %}
+        <div class="field{% if errors[name] %} has-error{% endif %}">
+            <label for="{{ field_id }}">{{ label }}</label>
+            <input id="{{ field_id }}" name="{{ name }}" type="date" required
+                   value="{{ values.get(name, '') }}"
+                   {% if min_date %}min="{{ min_date }}"{% endif %}
+                   {% if errors[name] %}aria-invalid="true" aria-describedby="{{ field_id }}-error"{% endif %}>
+            {% if errors[name] %}
+                <p class="field-error" id="{{ field_id }}-error">{{ errors[name] }}</p>
+            {% endif %}
+        </div>
+    {% endfor %}
+{% endmacro %}
