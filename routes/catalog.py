@@ -109,6 +109,12 @@ def create_catalog_blueprint(service, account_id_reader):
         flash("Listing unlisted.", "success")
         return redirect(url_for("catalog.item", item_id=item_id), code=303)
 
+    @blueprint.post(_ITEM + "/list")
+    def relist_item(item_id):
+        service.relist_item(g.catalog_actor_id, item_id)
+        flash("Listing published again.", "success")
+        return redirect(url_for("catalog.item", item_id=item_id), code=303)
+
     @blueprint.post(_ITEM + "/delete")
     def delete_item(item_id):
         deleted = service.remove_item(g.catalog_actor_id, item_id)

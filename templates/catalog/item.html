@@ -16,7 +16,13 @@
         {% if catalog_has_endpoint('availability.manage') %}
             <a href="{{ url_for('availability.manage', item_id=item.item_id) }}">Manage availability</a>
         {% endif %}
-        {% if item.is_listed %}{{ action('catalog.unlist_item', 'Unlist', 'item_id', item.item_id) }}{% endif %}
+        {% if item.is_listed %}
+            {{ action('catalog.unlist_item', 'Unlist', 'item_id', item.item_id) }}
+        {% elif item.category_active %}
+            {{ action('catalog.relist_item', 'List again', 'item_id', item.item_id) }}
+        {% else %}
+            <p>Move this listing to an active category before listing it again.</p>
+        {% endif %}
         {{ action('catalog.delete_item', 'Remove listing', 'item_id', item.item_id) }}
     {% elif admin and item.is_listed %}
         {{ action('catalog.admin_unlist', 'Unlist as administrator', 'item_id', item.item_id) }}

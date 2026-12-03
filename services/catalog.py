@@ -134,14 +134,23 @@ class CatalogService:
                     raise CatalogError(404, "Listing not found.")
             else:
                 self._owned_item(repo, item_id, account_id, lock=True)
-            repo.unlist_item(item_id)
+            repo.set_item_listed(item_id, False)
+
+    def relist_item(self, account_id, item_id):
+        with self.transaction() as repo:
+            self._actor(repo, account_id, role="student", lock=True)
+            item = self._owned_item(repo, item_id, account_id, lock=True)
+            if repo.active_category(item["category_id"]) is None:
+                raise CatalogError(409, "Move the listing to an active category before listing it again.")
+            if not item["is_listed"]:
+                repo.set_item_listed(item_id, True)
 
     def remove_item(self, account_id, item_id):
         with self.transaction() as repo:
             self._actor(repo, account_id, role="student", lock=True)
             self._owned_item(repo, item_id, account_id, lock=True)
             if repo.has_request_history(item_id):
-                repo.unlist_item(item_id)
+                repo.set_item_listed(item_id, False)
                 return False
             repo.delete_item(item_id)
             return True
