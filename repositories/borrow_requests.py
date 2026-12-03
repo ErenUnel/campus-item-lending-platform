@@ -1,0 +1,225 @@
+from psycopg.rows import dict_row
+
+
+_OPEN_LOAN_STATUSES = ["awaiting_pickup", "active", "return_reported"]
+
+
+class BorrowRequestRepository:
+    def __init__(self, connection):
+        self.connection = connection
+
+    # ------------------------------------------------------------------ submit (create)
+    def get_requestable_item(self, item_id, borrower_id):
+        """The item and the account states needed to accept a new request, or None.
+
+        FOR SHARE keeps the item from being unlisted or its owner closed until the request is
+        committed; it does not block other borrowers' requests for the same item."""
+        return self._fetchone(
+            """
+            SELECT i.item_id, i.title, i.owner_id, i.is_listed,
+                   owner.is_active AS owner_active,
+                   c.is_active AS category_active,
+                   borrower.is_active AS borrower_active,
+                   (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date AS today
+            FROM public.item AS i
+            JOIN public.account AS owner ON owner.account_id = i.owner_id
+            JOIN public.category AS c ON c.category_id = i.category_id
+            JOIN public.account AS borrower ON borrower.account_id = %s
+            WHERE i.item_id = %s
+            FOR SHARE OF i
+            """,
+            (borrower_id, item_id),
+        )
+
+    def window_covers(self, item_id, start_date, end_date):
+        return self._fetchone(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.availability_period
+                WHERE item_id = %s AND start_date <= %s AND end_date >= %s
+            ) AS covered
+            """,
+            (item_id, start_date, end_date),
+        )["covered"]
+
+    def has_overlapping_pending_request(self, item_id, borrower_id, start_date, end_date):
+        return self._fetchone(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.borrow_request
+                WHERE item_id = %s AND borrower_id = %s AND status = 'pending'
+                    AND start_date <= %s AND end_date >= %s
+            ) AS has_pending
+            """,
+            (item_id, borrower_id, end_date, start_date),
+        )["has_pending"]
+
+    def insert_request(self, item_id, borrower_id, start_date, end_date):
+        return self._fetchone(
+            """
+            INSERT INTO public.borrow_request (item_id, borrower_id, start_date, end_date)
+            VALUES (%s, %s, %s, %s)
+            RETURNING request_id, status, created_at
+            """,
+            (item_id, borrower_id, start_date, end_date),
+        )
+
+    # ------------------------------------------------------------------ lists (read)
+    def list_outgoing(self, borrower_id, limit, offset):
+        """Requests the account sent as a borrower: pending first, then newest."""
+        return self._fetchall(
+            """
+            SELECT br.request_id, br.item_id, i.title AS item_title,
+                   owner.account_id AS other_party_id, owner.full_name AS other_party_name,
+                   br.start_date, br.end_date, br.status, br.created_at, br.decided_at,
+                   l.loan_id,
+                   (br.status = 'pending'
+                    AND br.end_date < (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
+                   ) AS is_expired,
+                   FALSE AS has_conflict
+            FROM public.borrow_request AS br
+            JOIN public.item AS i ON i.item_id = br.item_id
+            JOIN public.account AS owner ON owner.account_id = i.owner_id
+            LEFT JOIN public.loan AS l ON l.request_id = br.request_id
+            WHERE br.borrower_id = %s
+            ORDER BY (br.status = 'pending') DESC, br.created_at DESC, br.request_id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (borrower_id, limit, offset),
+        )
+
+    def list_incoming(self, owner_id, limit, offset):
+        """Requests for the account's items. has_conflict marks pending requests whose dates
+        overlap an open loan of the same item, so they cannot be accepted."""
+        return self._fetchall(
+            """
+            SELECT br.request_id, br.item_id, i.title AS item_title,
+                   borrower.account_id AS other_party_id,
+                   borrower.full_name AS other_party_name,
+                   br.start_date, br.end_date, br.status, br.created_at, br.decided_at,
+                   l.loan_id,
+                   (br.status = 'pending'
+                    AND br.end_date < (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
+                   ) AS is_expired,
+                   (br.status = 'pending' AND EXISTS (
+                       SELECT 1
+                       FROM public.borrow_request AS booked
+                       JOIN public.loan AS open_loan ON open_loan.request_id = booked.request_id
+                       WHERE booked.item_id = br.item_id
+                           AND open_loan.status = ANY(%s)
+                           AND booked.start_date <= br.end_date
+                           AND booked.end_date >= br.start_date
+                   )) AS has_conflict
+            FROM public.borrow_request AS br
+            JOIN public.item AS i ON i.item_id = br.item_id
+            JOIN public.account AS borrower ON borrower.account_id = br.borrower_id
+            LEFT JOIN public.loan AS l ON l.request_id = br.request_id
+            WHERE i.owner_id = %s
+            ORDER BY (br.status = 'pending') DESC, br.created_at DESC, br.request_id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (_OPEN_LOAN_STATUSES, owner_id, limit, offset),
+        )
+
+    # ------------------------------------------------------------------ decisions (update)
+    def lock_request(self, request_id):
+        """Lock the request row and return everything a decision needs to re-check."""
+        return self._fetchone(
+            """
+            SELECT br.request_id, br.item_id, br.borrower_id, br.start_date, br.end_date,
+                   br.status, i.owner_id, i.is_listed,
+                   owner.is_active AS owner_active,
+                   borrower.is_active AS borrower_active,
+                   c.is_active AS category_active,
+                   EXISTS (
+                       SELECT 1
+                       FROM public.availability_period AS ap
+                       WHERE ap.item_id = br.item_id
+                           AND ap.start_date <= br.start_date
+                           AND ap.end_date >= br.end_date
+                   ) AS is_covered,
+                   (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date AS today
+            FROM public.borrow_request AS br
+            JOIN public.item AS i ON i.item_id = br.item_id
+            JOIN public.account AS owner ON owner.account_id = i.owner_id
+            JOIN public.account AS borrower ON borrower.account_id = br.borrower_id
+            JOIN public.category AS c ON c.category_id = i.category_id
+            WHERE br.request_id = %s
+            FOR UPDATE OF br
+            """,
+            (request_id,),
+        )
+
+    def set_decision(self, request_id, status, decided_at):
+        return self._fetchone(
+            """
+            UPDATE public.borrow_request
+            SET status = %s, decided_at = %s
+            WHERE request_id = %s AND status = 'pending'
+            RETURNING request_id, status, decided_at
+            """,
+            (status, decided_at, request_id),
+        )
+
+    def withdraw(self, request_id, borrower_id):
+        return self._fetchone(
+            """
+            UPDATE public.borrow_request
+            SET status = 'withdrawn'
+            WHERE request_id = %s AND borrower_id = %s AND status = 'pending'
+            RETURNING request_id, status
+            """,
+            (request_id, borrower_id),
+        )
+
+    def reject_competing_requests(self, item_id, accepted_request_id, start_date, end_date, decided_at):
+        """Reject the other pending requests for the item whose dates overlap the accepted ones.
+
+        Rows are locked in request_id order first, the same order used when an account is
+        closed, so the two transactions cannot deadlock."""
+        params = {
+            "item_id": item_id,
+            "request_id": accepted_request_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "decided_at": decided_at,
+        }
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                """
+                SELECT request_id
+                FROM public.borrow_request
+                WHERE item_id = %(item_id)s AND request_id <> %(request_id)s
+                    AND status = 'pending'
+                    AND start_date <= %(end_date)s AND end_date >= %(start_date)s
+                ORDER BY request_id
+                FOR UPDATE
+                """,
+                params,
+            )
+            competing = [row["request_id"] for row in cursor.fetchall()]
+            if not competing:
+                return []
+            cursor.execute(
+                """
+                UPDATE public.borrow_request
+                SET status = 'rejected', decided_at = %(decided_at)s
+                WHERE request_id = ANY(%(competing)s) AND status = 'pending'
+                RETURNING request_id, borrower_id
+                """,
+                {**params, "competing": competing},
+            )
+            return cursor.fetchall()
+
+    # ------------------------------------------------------------------ helpers
+    def _fetchone(self, query, params=()):
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(query, params)
+            return cursor.fetchone()
+
+    def _fetchall(self, query, params=()):
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(query, params)
+            return cursor.fetchall()

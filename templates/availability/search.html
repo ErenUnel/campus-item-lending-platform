@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+
+{% block title %}Find available items{% endblock %}
+
+{% block content %}
+    <div class="page-heading">
+        <h1>Find available items</h1>
+        <a href="{{ url_for('requests.index', direction='outgoing') }}">My requests</a>
+    </div>
+    <p class="muted">Choose the days you need the item. Only items offered for the whole period and not booked by someone else are shown.</p>
+
+    <form method="get" action="{{ url_for('availability.search') }}" class="stacked-form card" novalidate>
+        {% for name, label in [('start_date', 'First day'), ('end_date', 'Last day')] %}
+            <div class="field{% if errors[name] %} has-error{% endif %}">
+                <label for="search-{{ name }}">{{ label }}</label>
+                <input id="search-{{ name }}" name="{{ name }}" type="date" required value="{{ values[name] }}"
+                       {% if errors[name] %}aria-invalid="true" aria-describedby="search-{{ name }}-error"{% endif %}>
+                {% if errors[name] %}
+                    <p class="field-error" id="search-{{ name }}-error">{{ errors[name] }}</p>
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="field{% if errors.category_id %} has-error{% endif %}">
+            <label for="search-category">Category <span class="muted">(optional)</span></label>
+            <select id="search-category" name="category_id"
+                    {% if errors.category_id %}aria-invalid="true" aria-describedby="search-category-error"{% endif %}>
+                <option value="">All categories</option>
+                {% for category in categories %}
+                    <option value="{{ category.category_id }}"{% if values.category_id == category.category_id|string %} selected{% endif %}>{{ category.name }}</option>
+                {% endfor %}
+            </select>
+            {% if errors.category_id %}
+                <p class="field-error" id="search-category-error">{{ errors.category_id }}</p>
+            {% endif %}
+        </div>
+
+        <div class="field{% if errors.q %} has-error{% endif %}">
+            <label for="search-q">Keyword <span class="muted">(optional)</span></label>
+            <input id="search-q" name="q" type="search" maxlength="100" value="{{ values.q }}"
+                   {% if errors.q %}aria-invalid="true" aria-describedby="search-q-error"{% endif %}>
+            {% if errors.q %}
+                <p class="field-error" id="search-q-error">{{ errors.q }}</p>
+            {% endif %}
+        </div>
+
+        <button type="submit">Search</button>
+    </form>
+
+    {% if request_error %}
+        <p class="field-error" role="alert">{{ request_error }}</p>
+    {% endif %}
+
+    {% if results is not none %}
+        <h2>Free from {{ values.start_date }} to {{ values.end_date }}</h2>
+        {% if results %}
+            {% if results | length >= result_limit %}
+                <p class="muted">Showing the first {{ result_limit }} matches. Add a category or keyword to narrow the list.</p>
+            {% endif %}
+            <div class="table-scroll" role="region" aria-label="Available items" tabindex="0">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Item</th>
+                            <th scope="col">Category</th>
+                            <th scope="col">Condition</th>
+                            <th scope="col">Owner</th>
+                            <th scope="col">Pickup location</th>
+                            <th scope="col"><span class="visually-hidden">Request</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in results %}
+                            <tr>
+                                <th scope="row">{{ item.title }}</th>
+                                <td>{{ item.category_name }}</td>
+                                <td>{{ item.condition | capitalize }}</td>
+                                <td><a href="{{ url_for('reviews.profile_ratings', account_id=item.owner_id) }}">{{ item.owner_name }}</a></td>
+                                <td>{{ item.pickup_location }}</td>
+                                <td>
+                                    <form method="post" action="{{ url_for('requests.submit') }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <input type="hidden" name="item_id" value="{{ item.item_id }}">
+                                        <input type="hidden" name="start_date" value="{{ values.start_date }}">
+                                        <input type="hidden" name="end_date" value="{{ values.end_date }}">
+                                        <input type="hidden" name="category_id" value="{{ values.category_id }}">
+                                        <input type="hidden" name="q" value="{{ values.q }}">
+                                        <button type="submit">Request</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>No item is free for these dates. Try other dates or remove a filter.</p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

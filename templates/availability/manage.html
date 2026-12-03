@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+{% from 'availability/_date_fields.html' import date_range_fields %}
+{% from 'loans/_status.html' import loan_status %}
+
+{% block title %}Availability · {{ item.title }}{% endblock %}
+
+{% block content %}
+    <p class="muted"><a href="{{ url_for('requests.index', direction='incoming') }}">Incoming requests</a></p>
+    <h1>Availability · {{ item.title }}</h1>
+    <p class="muted">
+        Borrowers can request this item only for dates that fall inside one window.
+        Windows of the same item cannot overlap; a window that starts the day after
+        another one ends is joined to it.
+    </p>
+    {% if not item.is_listed %}
+        <p class="notice">This item is unlisted, so it does not appear in search results.</p>
+    {% endif %}
+
+    <section class="card" aria-labelledby="add-heading">
+        <h2 id="add-heading">Add a window</h2>
+        {% set add_form = form_period_id is none %}
+        <form method="post" action="{{ url_for('availability.add_period', item_id=item.item_id) }}" class="stacked-form" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ date_range_fields('add', values if add_form else {}, errors if add_form else {}, today) }}
+            <button type="submit">Add window</button>
+        </form>
+    </section>
+
+    <h2>Windows</h2>
+    {% if periods %}
+        <div class="table-scroll" role="region" aria-label="Availability windows" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">First day</th>
+                        <th scope="col">Last day</th>
+                        <th scope="col">Change dates</th>
+                        <th scope="col">Remove</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for period in periods %}
+                        {% set editing = form_period_id == period.period_id %}
+                        <tr>
+                            <td><time datetime="{{ period.start_date }}">{{ period.start_date }}</time></td>
+                            <td>
+                                <time datetime="{{ period.end_date }}">{{ period.end_date }}</time>
+                                {% if period.is_past %}<span class="muted">(ended)</span>{% endif %}
+                            </td>
+                            <td>
+                                <form method="post" action="{{ url_for('availability.edit_period', item_id=item.item_id, period_id=period.period_id) }}" class="stacked-form" novalidate>
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    {{ date_range_fields('edit-' ~ period.period_id,
+                                                         values if editing else {'start_date': period.start_date.isoformat(), 'end_date': period.end_date.isoformat()},
+                                                         errors if editing else {}) }}
+                                    <button type="submit" class="neutral">Save dates</button>
+                                </form>
+                            </td>
+                            <td>
+                                <form method="post" action="{{ url_for('availability.delete_period', item_id=item.item_id, period_id=period.period_id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="secondary">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p>This item has no availability windows yet, so nobody can request it.</p>
+    {% endif %}
+
+    <h2>Accepted bookings</h2>
+    {% if bookings %}
+        <p class="muted">Every window change must keep each of these bookings inside one window.</p>
+        <ul class="timeline">
+            {% for booking in bookings %}
+                <li>
+                    <a href="{{ url_for('loans.timeline', loan_id=booking.loan_id) }}">
+                        <time datetime="{{ booking.start_date }}">{{ booking.start_date }}</time> –
+                        <time datetime="{{ booking.end_date }}">{{ booking.end_date }}</time>
+                    </a>
+                    <span class="muted">{{ booking.borrower_name }} · {{ loan_status(booking.status) }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="muted">No accepted bookings are waiting for pickup or out on loan.</p>
+    {% endif %}
+{% endblock %}
