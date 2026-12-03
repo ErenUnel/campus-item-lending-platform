@@ -1,0 +1,155 @@
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from psycopg.errors import DeadlockDetected
+
+from csrf import validate_csrf_token
+from services.catalog import CONDITIONS, ITEM_FIELDS, MAX_ID, CatalogError, InvalidItem
+
+
+_ID = f"int(min=1,max={MAX_ID})"
+_ITEM = f"/items/<{_ID}:item_id>"
+_CATEGORY = f"/admin/categories/<{_ID}:category_id>"
+
+
+def create_catalog_blueprint(service, account_id_reader):
+    blueprint = Blueprint("catalog", __name__)
+
+    @blueprint.before_request
+    def authenticate():
+        account_id = account_id_reader()
+        if type(account_id) is not int or not 1 <= account_id <= MAX_ID:
+            abort(401, description="Sign in to continue.")
+        g.catalog_actor_id = account_id
+        if request.method == "POST":
+            validate_csrf_token()
+
+    @blueprint.after_request
+    def private_response(response):
+        response.cache_control.no_store = True
+        return response
+
+    @blueprint.errorhandler(CatalogError)
+    def catalog_error(error):
+        return render_template("error.html", title="Catalog", message=str(error)), error.status
+
+    @blueprint.errorhandler(DeadlockDetected)
+    def concurrent_change(_error):
+        return render_template(
+            "error.html", title="Conflict", message="A concurrent change occurred. Please try again."
+        ), 409
+
+    @blueprint.get("/categories")
+    def categories():
+        categories = service.category_list(g.catalog_actor_id)
+        return render_template("catalog/categories.html", categories=categories)
+
+    def render_items(*, own=False):
+        page = request.args.get("page", 1, type=int)
+        if not 1 <= page <= 2**31 - 1:
+            abort(400, description="Invalid page number.")
+        category = request.args.get("category", "") if not own else ""
+        keyword = request.args.get("q", "") if not own else ""
+        items, has_next, categories, role = service.browse(
+            g.catalog_actor_id, category, keyword, page, own=own
+        )
+        return render_template(
+            "catalog/items.html", items=items, categories=categories, role=role,
+            page=page, has_next=has_next, own=own, category=category, keyword=keyword,
+        )
+
+    @blueprint.get("/items")
+    def items():
+        return render_items()
+
+    @blueprint.get("/items/mine")
+    def my_items():
+        return render_items(own=True)
+
+    @blueprint.get(_ITEM)
+    def item(item_id):
+        item, owner, admin, visible = service.item_detail(g.catalog_actor_id, item_id)
+        return render_template(
+            "catalog/item.html", item=item, owner=owner, admin=admin, visible=visible
+        )
+
+    def render_form(item_id, values=None, errors=None):
+        item, categories = service.item_form(g.catalog_actor_id, item_id)
+        return render_template(
+            "catalog/item_form.html", item_id=item_id, categories=categories,
+            conditions=CONDITIONS, fields=ITEM_FIELDS,
+            values=item if values is None else values, errors=errors or {},
+        ), 400 if errors else 200
+
+    @blueprint.get("/items/new")
+    def new_item():
+        return render_form(None)
+
+    @blueprint.get(_ITEM + "/edit")
+    def edit_item(item_id):
+        return render_form(item_id)
+
+    def save_item(item_id):
+        try:
+            saved_id = service.save_item(g.catalog_actor_id, item_id, request.form)
+        except InvalidItem as error:
+            return render_form(item_id, request.form, error.errors)
+        flash("Listing saved.", "success")
+        return redirect(url_for("catalog.item", item_id=saved_id), code=303)
+
+    @blueprint.post("/items")
+    def create_item():
+        return save_item(None)
+
+    @blueprint.post(_ITEM + "/edit")
+    def update_item(item_id):
+        return save_item(item_id)
+
+    @blueprint.post(_ITEM + "/unlist")
+    def unlist_item(item_id):
+        service.unlist_item(g.catalog_actor_id, item_id)
+        flash("Listing unlisted.", "success")
+        return redirect(url_for("catalog.item", item_id=item_id), code=303)
+
+    @blueprint.post(_ITEM + "/delete")
+    def delete_item(item_id):
+        deleted = service.remove_item(g.catalog_actor_id, item_id)
+        flash("Listing deleted." if deleted else "Listing unlisted. Request history was kept.", "success")
+        return redirect(url_for("catalog.my_items"), code=303)
+
+    @blueprint.get("/admin/categories")
+    def admin_categories():
+        categories = service.category_list(g.catalog_actor_id, admin=True)
+        return render_template("catalog/admin_categories.html", categories=categories)
+
+    def save_category(category_id):
+        service.save_category(g.catalog_actor_id, category_id, request.form)
+        flash("Category saved.", "success")
+        return redirect(url_for("catalog.admin_categories"), code=303)
+
+    @blueprint.post("/admin/categories")
+    def create_category():
+        return save_category(None)
+
+    @blueprint.post(_CATEGORY + "/edit")
+    def edit_category(category_id):
+        return save_category(category_id)
+
+    @blueprint.post(_CATEGORY + "/delete")
+    def delete_category(category_id):
+        service.delete_category(g.catalog_actor_id, category_id)
+        flash("Category deleted.", "success")
+        return redirect(url_for("catalog.admin_categories"), code=303)
+
+    @blueprint.post(f"/admin/items/<{_ID}:item_id>/unlist")
+    def admin_unlist(item_id):
+        service.unlist_item(g.catalog_actor_id, item_id, admin=True)
+        flash("Listing unlisted.", "success")
+        return redirect(url_for("catalog.item", item_id=item_id), code=303)
+
+    @blueprint.get("/admin/category-demand")
+    def demand():
+        start = request.args.get("start_date")
+        end = request.args.get("end_date")
+        rows = service.demand(g.catalog_actor_id, start, end)
+        return render_template("catalog/demand.html", rows=rows, start=start, end=end)
+
+    return blueprint

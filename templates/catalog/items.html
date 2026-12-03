@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ 'My listings' if own else 'Browse items' }}{% endblock %}
+{% block content %}
+<h1>{{ 'My listings' if own else 'Browse items' }}</h1>
+<p class="loan-actions">
+    {% if role == 'student' %}
+        <a href="{{ url_for('catalog.new_item') }}">List an item</a>
+        {% if not own %}<a href="{{ url_for('catalog.my_items') }}">My listings</a>{% endif %}
+    {% elif role == 'admin' %}
+        <a href="{{ url_for('catalog.admin_categories') }}">Manage categories</a>
+        <a href="{{ url_for('catalog.demand') }}">Category demand</a>
+    {% endif %}
+    {% if own %}
+        <a href="{{ url_for('catalog.items') }}">Browse items</a>
+    {% else %}
+        <a href="{{ url_for('catalog.categories') }}">Categories</a>
+        {% if catalog_has_endpoint('availability.search') %}
+            <a href="{{ url_for('availability.search') }}">Search by dates</a>
+        {% endif %}
+    {% endif %}
+</p>
+{% if not own %}
+<form class="stacked-form" action="{{ url_for('catalog.items') }}" method="get">
+    <label class="field">Keyword <input type="search" name="q" maxlength="120" value="{{ keyword }}"></label>
+    <label class="field">Category
+        <select name="category">
+            <option value="">All categories</option>
+            {% for option in categories %}
+            <option value="{{ option.category_id }}"{% if option.category_id|string == category %} selected{% endif %}>{{ option.name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <button type="submit">Search</button>
+</form>
+{% endif %}
+{% for item in items %}
+<article class="card">
+    <h2 class="review-comment"><a href="{{ url_for('catalog.item', item_id=item.item_id) }}">{{ item.title }}</a></h2>
+    <p>{{ item.category_name }} · {{ item.condition|capitalize }}</p>
+    {% if own and (not item.is_listed or not item.category_active) %}<p>Hidden from catalog</p>{% endif %}
+</article>
+{% else %}
+<p>No listings found.</p>
+{% endfor %}
+<nav class="pagination" aria-label="Listing pages">
+    {% if page > 1 %}<a href="{{ url_for(request.endpoint, category=category, q=keyword, page=page-1) }}">Previous</a>{% endif %}
+    {% if page > 1 or has_next %}<span>Page {{ page }}</span>{% endif %}
+    {% if has_next %}<a href="{{ url_for(request.endpoint, category=category, q=keyword, page=page+1) }}">Next</a>{% endif %}
+</nav>
+{% endblock %}

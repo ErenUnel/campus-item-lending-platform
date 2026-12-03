@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "catalog/_forms.html" import action %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+<h1 class="review-comment">{{ item.title }}</h1>
+{% if not visible %}<p class="notice">Hidden from catalog.</p>{% endif %}
+<dl class="loan-summary review-comment">
+    <div><dt>Category</dt><dd>{{ item.category_name }}</dd></div>
+    <div><dt>Condition</dt><dd>{{ item.condition|capitalize }}</dd></div>
+    <div><dt>Pickup location</dt><dd>{{ item.pickup_location }}</dd></div>
+</dl>
+<p class="review-comment">{{ item.description }}</p>
+<div class="loan-actions">
+    {% if owner and not admin %}
+        <a href="{{ url_for('catalog.edit_item', item_id=item.item_id) }}">Edit listing</a>
+        {% if catalog_has_endpoint('availability.manage') %}
+            <a href="{{ url_for('availability.manage', item_id=item.item_id) }}">Manage availability</a>
+        {% endif %}
+        {% if item.is_listed %}{{ action('catalog.unlist_item', 'Unlist', 'item_id', item.item_id) }}{% endif %}
+        {{ action('catalog.delete_item', 'Remove listing', 'item_id', item.item_id) }}
+    {% elif admin and item.is_listed %}
+        {{ action('catalog.admin_unlist', 'Unlist as administrator', 'item_id', item.item_id) }}
+    {% elif visible and catalog_has_endpoint('availability.search') %}
+        <a href="{{ url_for('availability.search', q=item.title[:100], category_id=item.category_id) }}">Find borrowing dates</a>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "catalog/_forms.html" import csrf, error %}
+{% block title %}{{ 'Edit listing' if item_id else 'List an item' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Edit listing' if item_id else 'List an item' }}</h1>
+{% if not categories %}<p class="notice">An active category is required before a listing can be saved.</p>{% endif %}
+<form class="stacked-form" method="post" action="{{ url_for('catalog.update_item', item_id=item_id) if item_id else url_for('catalog.create_item') }}">
+    {{ csrf() }}
+    <label class="field">Category
+        <select name="category_id" required {% if 'category_id' in errors %}aria-invalid="true" aria-describedby="error-category_id"{% endif %}>
+            <option value="">Select a category</option>
+            {% for category in categories %}
+                <option value="{{ category.category_id }}"{% if values.get('category_id')|string == category.category_id|string %} selected{% endif %}>{{ category.name }}</option>
+            {% endfor %}
+        </select>
+        {{ error('category_id', errors) }}
+    </label>
+    {% for name, label in [('title', 'Title'), ('description', 'Description'), ('pickup_location', 'Pickup location')] %}
+    <label class="field">{{ label }}
+        {% if name == 'description' %}
+        <textarea name="{{ name }}" maxlength="{{ fields[name] }}" required {% if name in errors %}aria-invalid="true" aria-describedby="error-{{ name }}"{% endif %}>{{ values.get(name, '') }}</textarea>
+        {% else %}
+        <input name="{{ name }}" value="{{ values.get(name, '') }}" maxlength="{{ fields[name] }}" required {% if name in errors %}aria-invalid="true" aria-describedby="error-{{ name }}"{% endif %}>
+        {% endif %}
+        {{ error(name, errors) }}
+    </label>
+    {% endfor %}
+    <label class="field">Condition
+        <select name="condition" required {% if 'condition' in errors %}aria-invalid="true" aria-describedby="error-condition"{% endif %}>
+            <option value="">Select a condition</option>
+            {% for condition in conditions %}
+            <option value="{{ condition }}"{% if values.get('condition') == condition %} selected{% endif %}>{{ condition|capitalize }}</option>
+            {% endfor %}
+        </select>
+        {{ error('condition', errors) }}
+    </label>
+    <button type="submit"{% if not categories %} disabled{% endif %}>Save listing</button>
+</form>
+{% endblock %}

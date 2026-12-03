@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "catalog/_forms.html" import csrf, action %}
+{% block title %}Manage categories{% endblock %}
+{% block content %}
+<h1>Manage categories</h1>
+<p><a href="{{ url_for('catalog.demand') }}">Category demand report</a></p>
+<form class="stacked-form" method="post" action="{{ url_for('catalog.create_category') }}">
+    {{ csrf() }}
+    <label class="field">New category name <input name="name" required maxlength="80"></label>
+    <button type="submit">Add category</button>
+</form>
+{% for category in categories %}
+<section class="card">
+    <h2 class="review-comment">{{ category.name }}</h2>
+    <form class="stacked-form" method="post" action="{{ url_for('catalog.edit_category', category_id=category.category_id) }}">
+        {{ csrf() }}
+        <label class="field">Name <input name="name" value="{{ category.name }}" required maxlength="80"></label>
+        <label><input name="is_active" type="checkbox"{% if category.is_active %} checked{% endif %}> Active</label>
+        <button type="submit">Save category</button>
+    </form>
+    <div class="inline-form">{{ action('catalog.delete_category', 'Delete unused category', 'category_id', category.category_id) }}</div>
+</section>
+{% endfor %}
+{% endblock %}
