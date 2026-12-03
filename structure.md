@@ -72,7 +72,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 | Owner | Python module names | Query file | Migration file |
 |---|---|---|---|
 | Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
-| Mert Alma (planned) | `catalog.py` | `q02_category_demand.sql` | `YYYYMMDDHHMMSS_create_category_and_item.sql` |
+| Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql` |
 | İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
 | Muhammed Ahmet Sadi Kerimi (in the repo) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `20261201190000_create_review_and_notification.sql` |
@@ -133,17 +133,25 @@ For other features:
 - İsmail: the acceptance transaction should re-check `is_active` for both accounts after
   locking the item, because closing an account takes the same item locks.
 
-### Mert Alma — Catalog and Categories — Planned
+### Mert Alma — Catalog and Categories — Implemented
 
 Owns `category` and `item`, FR-03 and FR-04, and server-side input validation and protection (NFR-02).
 
-| Proposed endpoints | Work |
+| Method and route | Operation |
 |---|---|
-| `GET /categories`, `GET /items`, `GET /items/<item_id>` | Browse active categories and listed items. Filter by category and keyword. |
-| `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/delete` | Create, edit, or unlist owned items. Delete items only when they have no request history. |
-| `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Create, rename, deactivate, or delete categories. Category deletion requires that no items reference it. |
+| `GET /categories`, `GET /items?category=<category_id>&q=<keyword>&page=<page>`, `GET /items/<item_id>` | Browse active categories, filter listed items by category or keyword, and open a listing. All search parameters are optional. |
+| `GET /items/mine`, `GET /items/new`, `GET /items/<item_id>/edit` | View your listings and open the create or edit form. |
+| `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/unlist`, `POST /items/<item_id>/delete` | Create, edit, unlist, or remove an owned listing. Removing a listing with request history unlists it. |
+| `GET /admin/categories`, `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Manage categories. Category deletion requires that no items reference it. |
 | `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator. |
-| `GET /admin/category-demand` | Show item counts and borrowing demand by category (Q-02). |
+| `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show item counts and borrowing demand by category (Q-02). Open the route without dates to display the report form. |
+
+To populate a demo database, apply the account and catalog migrations, create or seed at
+least two active student accounts, and set `DATABASE_URL` to the demo database. Run
+`python -m seeds.catalog` for 12 categories and 1,000 items. Use `--items` for a smaller
+sample or `--seed` for different repeatable data. The script requires empty catalog tables.
+After applying the remaining migrations, run `python -m seeds.availability_and_requests`
+once the availability feature is integrated. It attaches windows and requests to the sample items.
 
 ### İsmail Köylü — Availability and Requests — Implemented
 

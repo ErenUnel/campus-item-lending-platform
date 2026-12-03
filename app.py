@@ -28,6 +28,10 @@ from services.borrow_requests import BorrowRequestService
 from services.notifications import NotificationService
 from services.reviews import ReviewService
 
+from repositories.catalog import CatalogRepository
+from routes.catalog import create_catalog_blueprint
+from services.catalog import CatalogService
+
 
 def create_app(
     config=None,
@@ -113,5 +117,9 @@ def create_app(
         response = error.get_response()
         response.set_data(render_template("error.html", title=error.name, message=error.description))
         return response
+
+    catalog_service = CatalogService(repository_transaction(CatalogRepository))
+    app.register_blueprint(create_catalog_blueprint(catalog_service, account_id_reader))
+    app.add_template_global(app.view_functions.__contains__, "catalog_has_endpoint")
 
     return app

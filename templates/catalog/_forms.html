@@ -1,0 +1,14 @@
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{%- endmacro %}
+
+{% macro action(endpoint, label, key, id) %}
+<form method="post" action="{{ url_for(endpoint, **{key: id}) }}">
+    {{ csrf() }}
+    <button type="submit" class="secondary">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro error(name, errors) %}
+{% if name in errors %}<p id="error-{{ name }}" class="field-error">{{ errors[name] }}</p>{% endif %}
+{% endmacro %}

@@ -32,6 +32,12 @@
                     <a href="{{ url_for('accounts.login') }}"{% if request.endpoint == 'accounts.login' %} aria-current="page"{% endif %}>Sign in</a>
                     <a href="{{ url_for('accounts.register') }}"{% if request.endpoint == 'accounts.register' %} aria-current="page"{% endif %}>Register</a>
                 {% endif %}
+                {% if current_account is not defined %}
+                    {% set current_account = session.get('account_id') %}
+                {% endif %}
+                {% if current_account %}
+                    <a href="{{ url_for('catalog.items') }}"{% if request.blueprint == 'catalog' %} aria-current="page"{% endif %}>Catalog</a>
+                {% endif %}
             </nav>
         </div>
     </header>

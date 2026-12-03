@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Categories{% endblock %}
+{% block content %}
+<h1>Categories</h1>
+<ul>
+{% for category in categories %}
+    <li><a href="{{ url_for('catalog.items', category=category.category_id) }}">{{ category.name }}</a></li>
+{% else %}
+    <li>No active categories.</li>
+{% endfor %}
+</ul>
+{% endblock %}

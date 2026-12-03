@@ -1,0 +1,130 @@
+from pathlib import Path
+
+from psycopg.rows import dict_row
+
+
+_DEMAND_SQL = (
+    Path(__file__).resolve().parents[1] / "sql" / "queries" / "q02_category_demand.sql"
+).read_text(encoding="utf-8")
+
+_ITEM_SELECT = """
+    SELECT i.*, c.name AS category_name, c.is_active AS category_active,
+           a.is_active AS owner_active
+    FROM public.item AS i
+    JOIN public.category AS c USING (category_id)
+    JOIN public.account AS a ON a.account_id = i.owner_id
+"""
+
+
+class CatalogRepository:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def _fetch(self, sql, params=(), *, many=False):
+        with self.connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(sql, params)
+            return cursor.fetchall() if many else cursor.fetchone()
+
+    def account(self, account_id, *, lock=False):
+        query = "SELECT role, is_active FROM public.account WHERE account_id = %s"
+        if lock:
+            query += " FOR SHARE"
+        return self._fetch(query, (account_id,))
+
+    def categories(self, *, include_inactive=False):
+        return self._fetch(
+            """
+            SELECT category_id, name, is_active FROM public.category
+            WHERE is_active OR %s
+            ORDER BY lower(name), category_id
+            """,
+            (include_inactive,), many=True,
+        )
+
+    def active_category(self, category_id):
+        return self._fetch(
+            "SELECT category_id FROM public.category WHERE category_id = %s AND is_active FOR SHARE",
+            (category_id,),
+        )
+
+    def save_category(self, category_id, name, is_active):
+        params = {"category_id": category_id, "name": name, "is_active": is_active}
+        if category_id is None:
+            return self._fetch(
+                "INSERT INTO public.category (name) VALUES (%(name)s) RETURNING category_id",
+                params,
+            )
+        return self._fetch(
+            """
+            UPDATE public.category SET name = %(name)s, is_active = %(is_active)s
+            WHERE category_id = %(category_id)s RETURNING category_id
+            """,
+            params,
+        )
+
+    def delete_category(self, category_id):
+        return self._fetch(
+            "DELETE FROM public.category WHERE category_id = %s RETURNING category_id",
+            (category_id,),
+        )
+
+    def browse(self, category_id, keyword, limit, offset):
+        return self._fetch(
+            _ITEM_SELECT + """
+            WHERE i.is_listed AND c.is_active AND a.is_active
+              AND (%(category_id)s::bigint IS NULL OR i.category_id = %(category_id)s)
+              AND (strpos(lower(i.title), lower(%(keyword)s)) > 0
+                   OR strpos(lower(i.description), lower(%(keyword)s)) > 0)
+            ORDER BY i.item_id DESC LIMIT %(limit)s OFFSET %(offset)s
+            """,
+            {"category_id": category_id, "keyword": keyword, "limit": limit, "offset": offset},
+            many=True,
+        )
+
+    def my_items(self, owner_id, limit, offset):
+        return self._fetch(
+            _ITEM_SELECT + " WHERE i.owner_id = %s ORDER BY i.item_id DESC LIMIT %s OFFSET %s",
+            (owner_id, limit, offset), many=True,
+        )
+
+    def item(self, item_id, *, lock=False):
+        query = _ITEM_SELECT + " WHERE i.item_id = %s"
+        if lock:
+            query += " FOR UPDATE OF i"
+        return self._fetch(query, (item_id,))
+
+    def create_item(self, owner_id, fields):
+        return self._fetch(
+            """
+            INSERT INTO public.item (owner_id, category_id, title, description, condition, pickup_location)
+            VALUES (%(owner_id)s, %(category_id)s, %(title)s, %(description)s, %(condition)s, %(pickup_location)s)
+            RETURNING item_id
+            """,
+            {**fields, "owner_id": owner_id},
+        )["item_id"]
+
+    def update_item(self, item_id, fields):
+        self.connection.execute(
+            """
+            UPDATE public.item SET category_id = %(category_id)s, title = %(title)s,
+                description = %(description)s, condition = %(condition)s,
+                pickup_location = %(pickup_location)s
+            WHERE item_id = %(item_id)s
+            """,
+            {**fields, "item_id": item_id},
+        )
+
+    def unlist_item(self, item_id):
+        self.connection.execute("UPDATE public.item SET is_listed = FALSE WHERE item_id = %s", (item_id,))
+
+    def has_request_history(self, item_id):
+        return self._fetch(
+            "SELECT EXISTS (SELECT 1 FROM public.borrow_request WHERE item_id = %s) AS has_history",
+            (item_id,),
+        )["has_history"]
+
+    def delete_item(self, item_id):
+        self.connection.execute("DELETE FROM public.item WHERE item_id = %s", (item_id,))
+
+    def demand(self, start_date, end_date):
+        return self._fetch(_DEMAND_SQL, {"start_date": start_date, "end_date": end_date}, many=True)
