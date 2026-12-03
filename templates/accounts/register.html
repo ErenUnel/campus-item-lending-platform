@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% from 'accounts/_fields.html' import text_field, contact_method_field %}
+
+{% block title %}Create an account{% endblock %}
+
+{% block content %}
+    <h1>Create an account</h1>
+    <p class="muted">Already registered? <a href="{{ url_for('accounts.login') }}">Sign in</a>.</p>
+
+    <form method="post" action="{{ url_for('accounts.register_submit') }}" class="stacked-form card" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ text_field('full_name', 'Full name', values, errors, autocomplete='name', maxlength=120) }}
+        {{ text_field('student_no', 'Student number', values, errors, autocomplete='username', maxlength=16) }}
+        {{ text_field('email', 'Campus e-mail', values, errors, type='email', hint='Must end in @itu.edu.tr.', autocomplete='email', maxlength=254) }}
+        {{ text_field('password', 'Password', values, errors, type='password', hint='At least ' ~ password_min_length ~ ' characters.', autocomplete='new-password') }}
+        {{ text_field('password_confirm', 'Repeat password', values, errors, type='password', autocomplete='new-password') }}
+        {{ contact_method_field(contact_methods, values, errors) }}
+        <button type="submit">Create account</button>
+    </form>
+{% endblock %}

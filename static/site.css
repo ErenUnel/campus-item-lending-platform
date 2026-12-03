@@ -148,3 +148,27 @@ button.neutral { color: var(--accent); background: #fff; }
     .rating-options { display: grid; }
     .notification-actions button { flex: 1 1 auto; }
 }
+
+/* Accounts: sign-in, registration, profile and admin pages */
+.site-name { color: inherit; text-decoration: none; }
+.header-inner nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1rem; }
+.nav-form { display: inline; margin: 0; }
+button.link-button {
+    padding: 0; border: 0; background: none; color: var(--accent);
+    font: inherit; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer;
+}
+.field input {
+    font: inherit; padding: 0.55rem 0.7rem; border: 1px solid var(--border);
+    border-radius: 0.4rem; background: #fff; max-width: 100%;
+}
+.field.has-error input { border-color: #b03a2e; }
+.choice-list { display: grid; gap: 0.4rem; }
+.choice-list label { display: inline-flex; align-items: center; gap: 0.45rem; }
+.card + .card { margin-top: 1.5rem; }
+.contact-card { margin-block: 1rem; }
+.contact-card h2 { margin: 0 0 0.25rem; font-size: 1rem; }
+.contact-card p { margin: 0.25rem 0; }
+.filter-tabs { display: flex; gap: 1rem; margin-bottom: 1rem; }
+.filter-tabs a[aria-current="page"] { font-weight: 700; text-decoration: none; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.row-actions button { padding: 0.35rem 0.75rem; }

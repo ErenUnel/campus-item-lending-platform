@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+
+{% block title %}Accounts{% endblock %}
+
+{% block content %}
+    <h1>Accounts</h1>
+
+    <nav class="filter-tabs" aria-label="Filter accounts">
+        {% for value, label in [('all', 'All'), ('active', 'Active'), ('inactive', 'Closed')] %}
+            <a href="{{ url_for('accounts.admin_accounts', status=value) }}"{% if status == value %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </nav>
+
+    {% if accounts %}
+        <div class="table-scroll" role="region" aria-label="Accounts" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Student number</th>
+                        <th scope="col">E-mail</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for account in accounts %}
+                        <tr>
+                            <th scope="row"><a href="{{ url_for('reviews.profile_ratings', account_id=account.account_id) }}">{{ account.full_name }}</a></th>
+                            <td>{{ account.student_no }}</td>
+                            <td>{{ account.email }}</td>
+                            <td>{{ 'Admin' if account.role == 'admin' else 'Student' }}</td>
+                            <td>{{ 'Active' if account.is_active else 'Closed' }}</td>
+                            <td>
+                                {% if account.account_id == current_account.account_id %}
+                                    <span class="muted">You</span>
+                                {% else %}
+                                    <div class="row-actions">
+                                        <form method="post" action="{{ url_for('accounts.admin_set_status', account_id=account.account_id) }}">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <input type="hidden" name="status" value="{{ status }}">
+                                            {% if account.is_active %}
+                                                <input type="hidden" name="action" value="deactivate">
+                                                <button type="submit" class="neutral">Deactivate</button>
+                                            {% else %}
+                                                <input type="hidden" name="action" value="activate">
+                                                <button type="submit" class="neutral">Activate</button>
+                                            {% endif %}
+                                        </form>
+                                        {% if not account.has_history %}
+                                            <form method="post" action="{{ url_for('accounts.admin_delete', account_id=account.account_id) }}">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <input type="hidden" name="status" value="{{ status }}">
+                                                <button type="submit" class="secondary">Delete</button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="muted">Accounts with request or loan history cannot be deleted; deactivate them instead.</p>
+    {% else %}
+        <p>No accounts match this filter.</p>
+    {% endif %}
+{% endblock %}

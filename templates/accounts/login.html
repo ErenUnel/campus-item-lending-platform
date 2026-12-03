@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% from 'accounts/_fields.html' import text_field %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+    <h1>Sign in</h1>
+    <p class="muted">New here? <a href="{{ url_for('accounts.register') }}">Create an account</a>.</p>
+
+    <form method="post" action="{{ url_for('accounts.login_submit') }}" class="stacked-form card" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if errors.form %}
+            <p class="field-error" role="alert">{{ errors.form }}</p>
+        {% endif %}
+        {{ text_field('email', 'Campus e-mail', values, errors, type='email', autocomplete='email') }}
+        {{ text_field('password', 'Password', values, errors, type='password', autocomplete='current-password') }}
+        <button type="submit">Sign in</button>
+    </form>
+{% endblock %}

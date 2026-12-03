@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% from 'accounts/_fields.html' import text_field, contact_method_field %}
+
+{% block title %}My account{% endblock %}
+
+{% block content %}
+    <h1>{{ account.full_name }}</h1>
+
+    <dl class="loan-summary">
+        <div><dt>Student number</dt><dd>{{ account.student_no }}</dd></div>
+        <div><dt>E-mail</dt><dd>{{ account.email }}</dd></div>
+        <div><dt>Role</dt><dd>{{ 'Administrator' if account.role == 'admin' else 'Student' }}</dd></div>
+    </dl>
+
+    <p>
+        <a href="{{ url_for('accounts.history') }}">My lending and borrowing history</a>
+        · <a href="{{ url_for('reviews.profile_ratings', account_id=account.account_id) }}">My ratings</a>
+    </p>
+
+    <section class="card" aria-labelledby="edit-heading">
+        <h2 id="edit-heading">Edit profile</h2>
+        <form method="post" action="{{ url_for('accounts.edit_profile') }}" class="stacked-form" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ text_field('full_name', 'Full name', values, errors, autocomplete='name', maxlength=120) }}
+            {{ contact_method_field(contact_methods, values, errors) }}
+            <button type="submit">Save changes</button>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="close-heading">
+        <h2 id="close-heading">Close account</h2>
+        <p class="muted">
+            You can close your account when none of your loans is awaiting pickup or still out.
+            Your pending requests are withdrawn, pending requests for your items are rejected and
+            your items are unlisted. Your lending history is kept.
+        </p>
+        <form method="post" action="{{ url_for('accounts.close_account') }}" class="stacked-form" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ text_field('password', 'Confirm with your password', {}, {'password': errors.close_password}, type='password', autocomplete='current-password') }}
+            <button type="submit" class="secondary">Close my account</button>
+        </form>
+    </section>
+{% endblock %}
