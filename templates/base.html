@@ -16,10 +16,13 @@
                 {% if unread_count is not none %}
                     <a href="{{ url_for('notifications.index') }}"{% if request.endpoint == 'notifications.index' %} aria-current="page"{% endif %}>Notifications{% if unread_count %} <span class="badge" aria-label="{{ unread_count }} unread">{{ unread_count if unread_count < 100 else '99+' }}</span>{% endif %}</a>
                 {% endif %}
+                {% if current_account is not defined %}
+                    {% set current_account = session.get('account_id') %}
+                {% endif %}
+                {% if current_account %}
+                    <a href="{{ url_for('catalog.items') }}"{% if request.blueprint == 'catalog' %} aria-current="page"{% endif %}>Catalog</a>
+                {% endif %}
             </nav>
-            {% if session.get('account_id') %}
-                <a href="{{ url_for('catalog.items') }}"{% if request.blueprint == 'catalog' %} aria-current="page"{% endif %}>Catalog</a>
-            {% endif %}
         </div>
     </header>
     <main class="container">
