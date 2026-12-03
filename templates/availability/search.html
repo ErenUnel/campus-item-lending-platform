@@ -54,9 +54,10 @@
     {% if results is not none %}
         <h2>Free from {{ values.start_date }} to {{ values.end_date }}</h2>
         {% if results %}
-            {% if results | length >= result_limit %}
-                <p class="muted">Showing the first {{ result_limit }} matches. Add a category or keyword to narrow the list.</p>
-            {% endif %}
+            {% set last_number = first_number + results | length - 1 %}
+            <p class="muted">
+                {{ match_count }} item{{ '' if match_count == 1 else 's' }} found{% if page_count > 1 %}, showing {{ first_number }}–{{ last_number }}{% endif %}.
+            </p>
             <div class="table-scroll" role="region" aria-label="Available items" tabindex="0">
                 <table>
                     <thead>
@@ -85,6 +86,7 @@
                                         <input type="hidden" name="end_date" value="{{ values.end_date }}">
                                         <input type="hidden" name="category_id" value="{{ values.category_id }}">
                                         <input type="hidden" name="q" value="{{ values.q }}">
+                                        <input type="hidden" name="page" value="{{ page }}">
                                         <button type="submit">Request</button>
                                     </form>
                                 </td>
@@ -93,6 +95,24 @@
                     </tbody>
                 </table>
             </div>
+
+            {% if page_count > 1 %}
+                {% set page_args = {
+                    'start_date': values.start_date,
+                    'end_date': values.end_date,
+                    'category_id': values.category_id or none,
+                    'q': values.q or none,
+                } %}
+                <nav class="pagination" aria-label="Result pages">
+                    {% if page > 1 %}
+                        <a href="{{ url_for('availability.search', page=page - 1, **page_args) }}">Previous</a>
+                    {% endif %}
+                    <span class="muted">Page {{ page }} of {{ page_count }}</span>
+                    {% if page < page_count %}
+                        <a href="{{ url_for('availability.search', page=page + 1, **page_args) }}">Next</a>
+                    {% endif %}
+                </nav>
+            {% endif %}
         {% else %}
             <p>No item is free for these dates. Try other dates or remove a filter.</p>
         {% endif %}

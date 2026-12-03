@@ -60,6 +60,13 @@ def create_availability_blueprint(service, account_id_reader=read_session_accoun
         return render_template("error.html", title="Conflict", message=message), 409
 
     # ------------------------------------------------------------------ FR-05: owner's windows
+    @blueprint.get("/availability")
+    def my_items():
+        page = service.list_my_items(
+            g.availability_viewer_id, request.args.get("page", 1, type=int)
+        )
+        return render_template("availability/my_items.html", **page)
+
     @blueprint.get(_ITEM_PATH)
     def manage(item_id):
         return render_manage(item_id)

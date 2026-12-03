@@ -45,6 +45,42 @@ class AvailabilityRepository:
             (item_id, owner_id),
         )
 
+    def list_owned_items(self, owner_id, limit, offset):
+        """The owner's items with their next window and open requests, listed items first.
+
+        This is the way to an item's availability page before anybody has requested it."""
+        return self._fetchall(
+            """
+            WITH today AS (
+                SELECT (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date AS d
+            )
+            SELECT i.item_id, i.title, i.is_listed, c.name AS category_name,
+                   next_window.start_date AS next_start, next_window.end_date AS next_end,
+                   (SELECT count(*)
+                    FROM public.availability_period AS ap
+                    WHERE ap.item_id = i.item_id AND ap.end_date >= today.d) AS upcoming_windows,
+                   (SELECT count(*)
+                    FROM public.borrow_request AS br
+                    WHERE br.item_id = i.item_id AND br.status = 'pending'
+                        AND br.end_date >= today.d) AS pending_requests
+            FROM public.item AS i
+            JOIN public.account AS owner ON owner.account_id = i.owner_id AND owner.is_active
+            JOIN public.category AS c ON c.category_id = i.category_id
+            CROSS JOIN today
+            LEFT JOIN LATERAL (
+                SELECT ap.start_date, ap.end_date
+                FROM public.availability_period AS ap
+                WHERE ap.item_id = i.item_id AND ap.end_date >= today.d
+                ORDER BY ap.start_date
+                LIMIT 1
+            ) AS next_window ON TRUE
+            WHERE i.owner_id = %s
+            ORDER BY i.is_listed DESC, lower(i.title), i.item_id
+            LIMIT %s OFFSET %s
+            """,
+            (owner_id, limit, offset),
+        )
+
     # ------------------------------------------------------------------ availability_period CRUD
     def list_periods(self, item_id):
         return self._fetchall(
@@ -187,8 +223,9 @@ class AvailabilityRepository:
         )
 
     def search_available_items(
-        self, viewer_id, start_date, end_date, category_id, keyword_pattern, row_limit
+        self, viewer_id, start_date, end_date, category_id, keyword_pattern, row_limit, row_offset=0
     ):
+        """One page of Q-03. Every row carries match_count, the number of matches in total."""
         return self._fetchall(
             _AVAILABLE_ITEMS_QUERY,
             {
@@ -198,6 +235,7 @@ class AvailabilityRepository:
                 "category_id": category_id,
                 "keyword_pattern": keyword_pattern,
                 "row_limit": row_limit,
+                "row_offset": row_offset,
             },
         )
 

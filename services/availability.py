@@ -4,7 +4,10 @@ from datetime import date, timedelta
 # Windows and requests are planned at most this far ahead.
 MAX_DAYS_AHEAD = 730
 KEYWORD_MAX_LENGTH = 100
+# Search results are shown in pages of this many items.
 SEARCH_RESULT_LIMIT = 50
+MAX_SEARCH_PAGE = 10_000
+MY_ITEMS_PAGE_SIZE = 25
 _MAX_ID = 2**63 - 1
 
 
@@ -86,6 +89,20 @@ class AvailabilityService:
         self.availability_transaction = availability_transaction
 
     # -------------------------------------------------------------- FR-05 (read)
+    def list_my_items(self, owner_id, page):
+        """One page of the owner's items, each with a link to its availability windows."""
+        page = min(max(page, 1), MAX_SEARCH_PAGE)
+        with self.availability_transaction() as availability:
+            # Fetch one extra row to know whether a next page exists.
+            rows = availability.list_owned_items(
+                owner_id, MY_ITEMS_PAGE_SIZE + 1, (page - 1) * MY_ITEMS_PAGE_SIZE
+            )
+        return {
+            "items": rows[:MY_ITEMS_PAGE_SIZE],
+            "page": page,
+            "has_next": len(rows) > MY_ITEMS_PAGE_SIZE,
+        }
+
     def get_item_availability(self, item_id, owner_id):
         with self.availability_transaction() as availability:
             item = availability.get_owned_item(item_id, owner_id)
@@ -158,9 +175,10 @@ class AvailabilityService:
 
     # -------------------------------------------------------------- FR-05 search (Q-03)
     def search(self, viewer_id, args):
-        """Return the form values, field errors, categories and the matching items.
+        """Return the form values, field errors, categories and one page of matching items.
 
-        results is None until both dates are given."""
+        results is None until both dates are given. match_count counts the matches on all
+        pages; a page past the last one shows the last page."""
         errors = {}
         values = {
             "start_date": args.get("start_date", "").strip(),
@@ -168,6 +186,8 @@ class AvailabilityService:
             "category_id": args.get("category_id", "").strip(),
             "q": " ".join(args.get("q", "").split()),
         }
+        page = parse_positive_id(args.get("page", "")) or 1
+        page = min(page, MAX_SEARCH_PAGE)
         searching = bool(values["start_date"] or values["end_date"])
         start_date, end_date, _ = parse_date_range(values, errors) if searching else (None, None, None)
 
@@ -189,21 +209,35 @@ class AvailabilityService:
                 check_dates_not_past(start_date, end_date, availability.today(), errors)
 
             results = None
+            match_count = 0
             if searching and not errors:
-                results = availability.search_available_items(
-                    viewer_id,
-                    start_date,
-                    end_date,
-                    category_id,
-                    keyword_pattern(values["q"]),
-                    SEARCH_RESULT_LIMIT,
+                criteria = (
+                    viewer_id, start_date, end_date, category_id, keyword_pattern(values["q"])
                 )
+                results = availability.search_available_items(
+                    *criteria, SEARCH_RESULT_LIMIT, (page - 1) * SEARCH_RESULT_LIMIT
+                )
+                if not results and page > 1:
+                    # An old link to a page that no longer exists: show the last page instead.
+                    first = availability.search_available_items(*criteria, 1, 0)
+                    match_count = first[0]["match_count"] if first else 0
+                    page = max(1, -(-match_count // SEARCH_RESULT_LIMIT))
+                    results = availability.search_available_items(
+                        *criteria, SEARCH_RESULT_LIMIT, (page - 1) * SEARCH_RESULT_LIMIT
+                    )
+                match_count = results[0]["match_count"] if results else 0
+        if not results:
+            page = 1
         return {
             "values": values,
             "errors": errors,
             "categories": categories,
             "results": results,
             "result_limit": SEARCH_RESULT_LIMIT,
+            "match_count": match_count,
+            "page": page,
+            "page_count": max(1, -(-match_count // SEARCH_RESULT_LIMIT)),
+            "first_number": (page - 1) * SEARCH_RESULT_LIMIT + 1,
         }
 
     # -------------------------------------------------------------- shared rules

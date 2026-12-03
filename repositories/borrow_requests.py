@@ -9,26 +9,74 @@ class BorrowRequestRepository:
         self.connection = connection
 
     # ------------------------------------------------------------------ submit (create)
-    def get_requestable_item(self, item_id, borrower_id):
-        """The item and the account states needed to accept a new request, or None.
+    def lock_borrower(self, borrower_id):
+        """Lock the borrower's account row for the rest of the transaction, or return None.
 
-        FOR SHARE keeps the item from being unlisted or its owner closed until the request is
-        committed; it does not block other borrowers' requests for the same item."""
+        Closing an account locks the row FOR NO KEY UPDATE before it withdraws the account's
+        pending requests. FOR SHARE conflicts with that lock, so a request is either committed
+        before the closing starts (and then withdrawn by it) or sees the closed account."""
+        return self._fetchone(
+            """
+            SELECT account_id, is_active
+            FROM public.account
+            WHERE account_id = %s
+            FOR SHARE
+            """,
+            (borrower_id,),
+        )
+
+    def get_requestable_item(self, item_id):
+        """Lock the item and return what a new request needs to check, or None.
+
+        FOR UPDATE is the item lock that acceptance, loan changes and account closing take
+        too. Two requests for the same item are checked and inserted one after the other,
+        so the duplicate and booking checks below always see the other request or loan."""
         return self._fetchone(
             """
             SELECT i.item_id, i.title, i.owner_id, i.is_listed,
                    owner.is_active AS owner_active,
                    c.is_active AS category_active,
-                   borrower.is_active AS borrower_active,
                    (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date AS today
             FROM public.item AS i
             JOIN public.account AS owner ON owner.account_id = i.owner_id
             JOIN public.category AS c ON c.category_id = i.category_id
-            JOIN public.account AS borrower ON borrower.account_id = %s
             WHERE i.item_id = %s
-            FOR SHARE OF i
+            FOR UPDATE OF i
             """,
-            (borrower_id, item_id),
+            (item_id,),
+        )
+
+    def find_booking_conflict(self, item_id, start_date, end_date):
+        """Whether an open loan of the item overlaps the dates, and whether the item has an
+        overdue loan (not returned after its due date). Same rules as Q-03 and acceptance."""
+        return self._fetchone(
+            """
+            SELECT
+                EXISTS (
+                    SELECT 1
+                    FROM public.borrow_request AS booked
+                    JOIN public.loan AS l ON l.request_id = booked.request_id
+                    WHERE booked.item_id = %(item_id)s
+                        AND l.status = ANY(%(open_statuses)s)
+                        AND booked.start_date <= %(end_date)s
+                        AND booked.end_date >= %(start_date)s
+                ) AS overlaps_booking,
+                EXISTS (
+                    SELECT 1
+                    FROM public.borrow_request AS booked
+                    JOIN public.loan AS l ON l.request_id = booked.request_id
+                    WHERE booked.item_id = %(item_id)s
+                        AND l.status IN ('active', 'return_reported')
+                        AND booked.end_date <
+                            (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
+                ) AS has_overdue_loan
+            """,
+            {
+                "item_id": item_id,
+                "start_date": start_date,
+                "end_date": end_date,
+                "open_statuses": _OPEN_LOAN_STATUSES,
+            },
         )
 
     def window_covers(self, item_id, start_date, end_date):

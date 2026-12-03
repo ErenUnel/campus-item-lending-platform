@@ -8,7 +8,7 @@ Run on a database seeded with the Milestone 1 workload (about 1,000 items, 10,00
 For random searches by one signed-in user (random dates in the next 120 days, 1-10 days long,
 sometimes with a category or keyword) it measures
   * the query alone: Q-03 executed and fetched through psycopg, as the application runs it
-    (first 50 rows) and without the row limit (every matching item), and
+    (first page of 50 rows) and without the row limit (every matching item), and
   * the whole page: GET /items/available through the Flask app (connection, query, template).
 It prints the timing summary and one EXPLAIN ANALYZE plan. Target: every search under 2 s.
 """
@@ -71,6 +71,7 @@ def run_query(cursor, search, row_limit):
         "category_id": search["category_id"],
         "keyword_pattern": keyword_pattern(search["keyword"]),
         "row_limit": row_limit,
+        "row_offset": 0,
     }
     started = time.perf_counter()
     cursor.execute(_AVAILABLE_ITEMS_QUERY, params)

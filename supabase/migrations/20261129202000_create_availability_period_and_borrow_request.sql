@@ -2,6 +2,24 @@
 -- Apply after public.account and public.item have been created and before public.loan:
 -- loan and notification reference borrow_request.
 
+-- Stop with a clear message when a required table is missing (migration order).
+DO $$
+DECLARE
+    v_missing TEXT;
+BEGIN
+    SELECT string_agg(required.name, ', ' ORDER BY required.position)
+    INTO v_missing
+    FROM (VALUES (1, 'public.account'), (2, 'public.category'), (3, 'public.item'))
+        AS required (position, name)
+    WHERE to_regclass(required.name) IS NULL;
+
+    IF v_missing IS NOT NULL THEN
+        RAISE EXCEPTION 'Missing table(s): %. Apply the account migration and the category/item migration first.', v_missing
+            USING HINT = 'Migration order: account, category/item, availability/request, loan, review/notification.';
+    END IF;
+END;
+$$;
+
 -- The exclusion constraint compares item_id (a BIGINT) with "=" inside a GiST index.
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 

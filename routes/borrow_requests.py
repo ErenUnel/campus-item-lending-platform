@@ -52,7 +52,7 @@ def create_borrow_request_blueprint(
         # Show the search for the same dates again, with the reason above the results.
         search_args = {
             key: request.form.get(key, "")
-            for key in ("start_date", "end_date", "category_id", "q")
+            for key in ("start_date", "end_date", "category_id", "q", "page")
         }
         page = availability_service.search(g.request_actor_id, search_args)
         return render_template(

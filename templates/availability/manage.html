@@ -5,7 +5,10 @@
 {% block title %}Availability · {{ item.title }}{% endblock %}
 
 {% block content %}
-    <p class="muted"><a href="{{ url_for('requests.index', direction='incoming') }}">Incoming requests</a></p>
+    <p class="muted">
+        <a href="{{ url_for('availability.my_items') }}">All my items</a>
+        · <a href="{{ url_for('requests.index', direction='incoming') }}">Requests for my items</a>
+    </p>
     <h1>Availability · {{ item.title }}</h1>
     <p class="muted">
         Borrowers can request this item only for dates that fall inside one window.

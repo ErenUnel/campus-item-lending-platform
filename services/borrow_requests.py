@@ -39,11 +39,14 @@ class BorrowRequestService:
             raise RequestValidationError(next(iter(errors.values())), values)
 
         with self.request_transaction() as (requests, _loans, _notifications):
-            item = requests.get_requestable_item(item_id, borrower_id)
+            # Lock order as in account closing: the account first, then the item. Holding
+            # both until the commit keeps the checks below true when the request is inserted.
+            borrower = requests.lock_borrower(borrower_id)
+            if borrower is None or not borrower["is_active"]:
+                raise RequestError("forbidden", "Your account is not active.")
+            item = requests.get_requestable_item(item_id)
             if item is None:
                 raise RequestError("not_found", "Item not found.")
-            if not item["borrower_active"]:
-                raise RequestError("forbidden", "Your account is not active.")
             if item["owner_id"] == borrower_id:
                 raise RequestValidationError("You cannot request your own item.", values)
             if not (item["is_listed"] and item["owner_active"] and item["category_active"]):
@@ -56,6 +59,21 @@ class BorrowRequestService:
             if not requests.window_covers(item_id, start_date, end_date):
                 raise RequestValidationError(
                     f"“{item['title']}” is not offered for all of these dates.", values
+                )
+            # The search page may be older than a loan accepted since then. Such a request
+            # could never be accepted, so it is refused now.
+            booking = requests.find_booking_conflict(item_id, start_date, end_date)
+            if booking["has_overdue_loan"]:
+                raise RequestValidationError(
+                    f"“{item['title']}” has not been returned by its last borrower yet, so it "
+                    "cannot be requested at the moment.",
+                    values,
+                )
+            if booking["overlaps_booking"]:
+                raise RequestValidationError(
+                    f"“{item['title']}” is already booked for some of these dates. "
+                    "Choose other dates.",
+                    values,
                 )
             if requests.has_overlapping_pending_request(item_id, borrower_id, start_date, end_date):
                 raise RequestValidationError(
