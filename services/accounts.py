@@ -216,8 +216,9 @@ class AccountService:
         account = accounts.lock_account(account_id)
         if account is None or not account["is_active"]:
             raise AccountError("not_found", "Account not found.")
-        # Same lock order as request acceptance: the account's items first.
+        # Same lock order as request acceptance: the account's items first, then requests.
         accounts.lock_owned_items(account_id)
+        accounts.lock_pending_requests(account_id)
         accounts.withdraw_own_pending_requests(account_id)
         # Checked after the requests are withdrawn, so a request accepted at the same moment
         # is seen here as an open loan and the closing is refused.

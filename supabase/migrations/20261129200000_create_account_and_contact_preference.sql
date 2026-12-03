@@ -55,8 +55,9 @@ CREATE CONSTRAINT TRIGGER account_contact_preference_required
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION public.check_account_has_contact_preference();
 
+-- Also re-checks the old account when a preference row is moved to another account.
 CREATE CONSTRAINT TRIGGER contact_preference_not_removed
-    AFTER DELETE ON public.contact_preference
+    AFTER DELETE OR UPDATE OF account_id ON public.contact_preference
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION public.check_account_has_contact_preference();
 

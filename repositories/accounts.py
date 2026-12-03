@@ -94,12 +94,15 @@ class AccountRepository:
 
     # ------------------------------------------------------------------ closing / deactivating
     def lock_account(self, account_id):
+        # NO KEY UPDATE: only non-key columns change. Unlike FOR UPDATE, it does not block other
+        # transactions that insert rows referencing this account (e.g. a notification for it),
+        # which would otherwise deadlock two accounts closing at the same time.
         return self._fetchone(
             """
             SELECT account_id, full_name, role, is_active
             FROM public.account
             WHERE account_id = %s
-            FOR UPDATE
+            FOR NO KEY UPDATE
             """,
             (account_id,),
         )
@@ -114,6 +117,22 @@ class AccountRepository:
             FOR UPDATE
             """,
             (account_id,),
+        )
+
+    def lock_pending_requests(self, account_id):
+        """Lock the account's own pending requests and the pending requests for its items in
+        request_id order. Two accounts closing at the same time, each with a request for the
+        other's item, then lock the same rows in the same order and cannot deadlock."""
+        self._execute(
+            """
+            SELECT br.request_id
+            FROM public.borrow_request AS br
+            JOIN public.item AS i ON i.item_id = br.item_id
+            WHERE br.status = 'pending' AND (br.borrower_id = %s OR i.owner_id = %s)
+            ORDER BY br.request_id
+            FOR UPDATE OF br
+            """,
+            (account_id, account_id),
         )
 
     def withdraw_own_pending_requests(self, account_id):

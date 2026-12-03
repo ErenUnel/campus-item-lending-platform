@@ -123,6 +123,8 @@ For other features:
   account with `account_id`, `full_name`, `role`, `email` and `contact_method`, or `None`. It
   is loaded before every request; a session whose account was closed or deleted is cleared,
   so the other blueprints treat it as signed out.
+- The loan page shows the other participant. While the loan is open, their e-mail is shown
+  only if their contact method is `campus_email`; otherwise they meet at the pickup location.
 - Passwords are stored with `werkzeug.security.generate_password_hash` (salted scrypt).
 - Registration always creates students. Make the first administrator in SQL:
   `UPDATE public.account SET role = 'admin' WHERE email = '…@itu.edu.tr';`

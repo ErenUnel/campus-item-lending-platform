@@ -12,6 +12,7 @@ from flask import (
     url_for,
 )
 from psycopg import Error as DatabaseError
+from psycopg.errors import DeadlockDetected, SerializationFailure
 
 from csrf import validate_csrf_token
 from db import DatabaseNotConfigured
@@ -106,6 +107,12 @@ def create_account_blueprint(service, account_id_reader=read_session_account_id)
     def account_error(error):
         status, title = _ERRORS[error.code]
         return render_template("error.html", title=title, message=str(error)), status
+
+    @blueprint.errorhandler(DeadlockDetected)
+    @blueprint.errorhandler(SerializationFailure)
+    def concurrent_change(error):
+        message = "Another change to the same data happened at the same moment. Please try again."
+        return render_template("error.html", title="Conflict", message=message), 409
 
     @blueprint.errorhandler(AccountValidationError)
     def invalid_form(error):

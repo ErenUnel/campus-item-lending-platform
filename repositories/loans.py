@@ -23,6 +23,14 @@ class LoanRepository:
                    ) AS is_expired,
                    ((statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
                     BETWEEN br.start_date AND br.end_date) AS pickup_in_window,
+                   other.account_id AS other_party_id,
+                   other.full_name AS other_party_name,
+                   cp.contact_method AS other_party_contact_method,
+                   -- The e-mail is shared only if the other participant chose it (FR-02),
+                   -- and only while the handover or return is still pending.
+                   CASE WHEN cp.contact_method = 'campus_email'
+                             AND l.status IN ('awaiting_pickup', 'active', 'return_reported')
+                        THEN other.email END AS other_party_email,
                    COALESCE(
                        (
                            SELECT jsonb_agg(to_jsonb(e) ORDER BY e.occurred_at, e.event_id)
@@ -35,6 +43,9 @@ class LoanRepository:
             JOIN public.borrow_request AS br ON br.request_id = l.request_id
             JOIN public.item AS i ON i.item_id = br.item_id
             JOIN public.account AS viewer ON viewer.account_id = %s AND viewer.is_active
+            JOIN public.account AS other ON other.account_id =
+                CASE WHEN viewer.account_id = i.owner_id THEN br.borrower_id ELSE i.owner_id END
+            JOIN public.contact_preference AS cp ON cp.account_id = other.account_id
             WHERE l.loan_id = %s AND viewer.account_id IN (i.owner_id, br.borrower_id)
             """,
             (account_id, loan_id),
