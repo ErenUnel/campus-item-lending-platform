@@ -18,6 +18,8 @@
         {% endif %}
         {% if item.is_listed %}
             {{ action('catalog.unlist_item', 'Unlist', 'item_id', item.item_id) }}
+        {% elif item.unlisted_by_admin %}
+            <p>An administrator removed this listing. It cannot be published again.</p>
         {% elif item.category_active %}
             {{ action('catalog.relist_item', 'List again', 'item_id', item.item_id) }}
         {% else %}

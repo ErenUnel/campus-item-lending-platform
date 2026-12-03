@@ -142,9 +142,9 @@ Owns `category` and `item`, FR-03 and FR-04, and server-side input validation an
 | `GET /categories`, `GET /items?category=<category_id>&q=<keyword>&page=<page>`, `GET /items/<item_id>` | Browse active categories, filter listed items by category or keyword, and open a listing. All search parameters are optional. |
 | `GET /items/mine`, `GET /items/new`, `GET /items/<item_id>/edit` | View your listings and open the create or edit form. |
 | `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/unlist`, `POST /items/<item_id>/delete` | Create, edit, unlist, or remove an owned listing. Removing a listing with request history unlists it. |
-| `POST /items/<item_id>/list` | The owner can publish an unlisted item again when its category is active. |
+| `POST /items/<item_id>/list` | The owner can publish an unlisted item again if its category is active and an administrator hasn't removed it. |
 | `GET /admin/categories`, `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Manage categories. Category deletion requires that no items reference it. |
-| `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator. |
+| `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator and prevent its owner from publishing it again. |
 | `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show item counts and borrowing demand by category (Q-02). Open the route without dates to display the report form. |
 
 To populate a demo database, apply the account and catalog migrations, create or seed at
