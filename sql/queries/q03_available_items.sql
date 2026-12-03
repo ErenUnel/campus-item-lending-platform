@@ -1,8 +1,8 @@
 -- Q-03: Items free for a date range (FR-04, FR-05, FR-06).
--- Bind viewer_id from the authenticated Flask session and start_date, end_date, category_id,
--- keyword_pattern, row_limit and row_offset via psycopg. category_id and keyword_pattern may be
--- NULL (no filter). keyword_pattern is an ILIKE pattern whose wildcard characters are already
--- escaped by the repository, so the keyword matches literally. row_limit and row_offset select
+-- Bind viewer_id from the authenticated Flask session and start_date, end_date, item_id,
+-- category_id, keyword_pattern, row_limit and row_offset via psycopg. The item, category and
+-- keyword filters accept NULL. The keyword pattern is escaped before binding so it matches
+-- literally. row_limit and row_offset select
 -- one page of the result; match_count is the number of matching items on all pages.
 --
 -- An item is returned when it is listed, its owner and category are active, it is not the
@@ -28,6 +28,7 @@ JOIN public.account AS owner ON owner.account_id = i.owner_id AND owner.is_activ
 JOIN public.account AS viewer ON viewer.account_id = %(viewer_id)s AND viewer.is_active
 WHERE i.is_listed
     AND i.owner_id <> viewer.account_id
+    AND (%(item_id)s::bigint IS NULL OR i.item_id = %(item_id)s::bigint)
     AND (%(category_id)s::bigint IS NULL OR i.category_id = %(category_id)s::bigint)
     AND (
         %(keyword_pattern)s::text IS NULL

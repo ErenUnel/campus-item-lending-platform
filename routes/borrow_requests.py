@@ -54,6 +54,7 @@ def create_borrow_request_blueprint(
             key: request.form.get(key, "")
             for key in ("start_date", "end_date", "category_id", "q", "page")
         }
+        search_args["item_id"] = request.form.get("search_item_id", "")
         page = availability_service.search(g.request_actor_id, search_args)
         return render_template(
             "availability/search.html", **page, request_error=str(error)

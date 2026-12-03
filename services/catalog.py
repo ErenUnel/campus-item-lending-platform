@@ -132,16 +132,30 @@ class CatalogService:
             if admin:
                 if repo.item(item_id, lock=True) is None:
                     raise CatalogError(404, "Listing not found.")
+                repo.unlist_item_as_admin(item_id)
             else:
                 self._owned_item(repo, item_id, account_id, lock=True)
-            repo.unlist_item(item_id)
+                repo.set_item_listed(item_id, False)
+
+    def relist_item(self, account_id, item_id):
+        with self.transaction() as repo:
+            self._actor(repo, account_id, role="student", lock=True)
+            item = self._owned_item(repo, item_id, account_id, lock=True)
+            if item["unlisted_by_admin"]:
+                raise CatalogError(403, "An administrator removed this listing. It cannot be published again.")
+            if repo.active_category(item["category_id"]) is None:
+                raise CatalogError(409, "Move the listing to an active category before listing it again.")
+            if item["is_listed"]:
+                return False
+            repo.set_item_listed(item_id, True)
+            return True
 
     def remove_item(self, account_id, item_id):
         with self.transaction() as repo:
             self._actor(repo, account_id, role="student", lock=True)
             self._owned_item(repo, item_id, account_id, lock=True)
             if repo.has_request_history(item_id):
-                repo.unlist_item(item_id)
+                repo.set_item_listed(item_id, False)
                 return False
             repo.delete_item(item_id)
             return True

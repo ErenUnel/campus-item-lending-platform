@@ -114,8 +114,16 @@ class CatalogRepository:
             {**fields, "item_id": item_id},
         )
 
-    def unlist_item(self, item_id):
-        self.connection.execute("UPDATE public.item SET is_listed = FALSE WHERE item_id = %s", (item_id,))
+    def set_item_listed(self, item_id, listed):
+        self.connection.execute(
+            "UPDATE public.item SET is_listed = %s WHERE item_id = %s", (listed, item_id)
+        )
+
+    def unlist_item_as_admin(self, item_id):
+        self.connection.execute(
+            "UPDATE public.item SET is_listed = FALSE, unlisted_by_admin = TRUE WHERE item_id = %s",
+            (item_id,),
+        )
 
     def has_request_history(self, item_id):
         return self._fetch(

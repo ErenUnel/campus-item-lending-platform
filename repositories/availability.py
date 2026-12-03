@@ -223,7 +223,8 @@ class AvailabilityRepository:
         )
 
     def search_available_items(
-        self, viewer_id, start_date, end_date, category_id, keyword_pattern, row_limit, row_offset=0
+        self, viewer_id, start_date, end_date, category_id, keyword_pattern, row_limit, row_offset=0,
+        *, item_id=None,
     ):
         """One page of Q-03. Every row carries match_count, the number of matches in total."""
         return self._fetchall(
@@ -233,6 +234,7 @@ class AvailabilityRepository:
                 "start_date": start_date,
                 "end_date": end_date,
                 "category_id": category_id,
+                "item_id": item_id,
                 "keyword_pattern": keyword_pattern,
                 "row_limit": row_limit,
                 "row_offset": row_offset,
