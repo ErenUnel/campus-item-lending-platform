@@ -67,6 +67,9 @@ def parse_positive_id(value):
     value = (value or "").strip()
     if not value.isascii() or not value.isdigit():
         return None
+    value = value.lstrip("0")
+    if not value or len(value) > len(str(_MAX_ID)):
+        return None
     number = int(value)
     return number if 1 <= number <= _MAX_ID else None
 
@@ -184,6 +187,7 @@ class AvailabilityService:
             "start_date": args.get("start_date", "").strip(),
             "end_date": args.get("end_date", "").strip(),
             "category_id": args.get("category_id", "").strip(),
+            "item_id": args.get("item_id", "").strip(),
             "q": " ".join(args.get("q", "").split()),
         }
         page = parse_positive_id(args.get("page", "")) or 1
@@ -191,6 +195,9 @@ class AvailabilityService:
         searching = bool(values["start_date"] or values["end_date"])
         start_date, end_date, _ = parse_date_range(values, errors) if searching else (None, None, None)
 
+        item_id = parse_positive_id(values["item_id"])
+        if values["item_id"] and item_id is None:
+            errors["item_id"] = "The listing link is invalid."
         category_id = None
         if values["category_id"]:
             category_id = parse_positive_id(values["category_id"])
@@ -215,15 +222,15 @@ class AvailabilityService:
                     viewer_id, start_date, end_date, category_id, keyword_pattern(values["q"])
                 )
                 results = availability.search_available_items(
-                    *criteria, SEARCH_RESULT_LIMIT, (page - 1) * SEARCH_RESULT_LIMIT
+                    *criteria, SEARCH_RESULT_LIMIT, (page - 1) * SEARCH_RESULT_LIMIT, item_id=item_id
                 )
                 if not results and page > 1:
                     # An old link to a page that no longer exists: show the last page instead.
-                    first = availability.search_available_items(*criteria, 1, 0)
+                    first = availability.search_available_items(*criteria, 1, 0, item_id=item_id)
                     match_count = first[0]["match_count"] if first else 0
                     page = max(1, -(-match_count // SEARCH_RESULT_LIMIT))
                     results = availability.search_available_items(
-                        *criteria, SEARCH_RESULT_LIMIT, (page - 1) * SEARCH_RESULT_LIMIT
+                        *criteria, SEARCH_RESULT_LIMIT, (page - 1) * SEARCH_RESULT_LIMIT, item_id=item_id
                     )
                 match_count = results[0]["match_count"] if results else 0
         if not results:

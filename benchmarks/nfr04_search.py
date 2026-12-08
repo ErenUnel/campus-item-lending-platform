@@ -69,6 +69,7 @@ def run_query(cursor, search, row_limit):
         "start_date": search["start_date"],
         "end_date": search["end_date"],
         "category_id": search["category_id"],
+        "item_id": None,
         "keyword_pattern": keyword_pattern(search["keyword"]),
         "row_limit": row_limit,
         "row_offset": 0,

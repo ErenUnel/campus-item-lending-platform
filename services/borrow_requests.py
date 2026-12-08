@@ -125,14 +125,16 @@ class BorrowRequestService:
                 raise RequestError("conflict", "The requested dates have passed.")
             if not request["is_listed"]:
                 raise RequestError("conflict", "The item is unlisted. List it again first.")
-            if not request["category_active"]:
-                raise RequestError("conflict", "The item's category is no longer active.")
             if not request["borrower_active"]:
                 raise RequestError("conflict", "The borrower's account is closed.")
             if not request["is_covered"]:
                 raise RequestError(
                     "conflict", "No availability window covers the requested dates any more."
                 )
+
+            category = requests.lock_category_for_item(request["item_id"])
+            if category is None or not category["is_active"]:
+                raise RequestError("conflict", "The item's category is no longer active.")
 
             decided_at = loans.transition_time()["occurred_at"]
             requests.set_decision(request_id, "accepted", decided_at)
