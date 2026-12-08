@@ -154,11 +154,6 @@ sample or `--seed` for different repeatable data. The script requires empty cata
 After applying the remaining migrations, run `python -m seeds.availability_and_requests`
 once the availability feature is integrated. It attaches windows and requests to the sample items.
 
-For the demonstration, use `python -m seeds.demo_data` instead. Apply all migrations to an empty
-database and set `DATABASE_URL` and `DEMO_PASSWORD` first. It adds five accounts (one administrator),
-8 categories and 11 items with an inactive category, competing requests, an overdue loan and reviews.
-The script's docstring lists the scenarios.
-
 ### İsmail Köylü — Availability and Requests — Implemented
 
 Owns `availability_period` and `borrow_request`, FR-05 and FR-06, and search performance (NFR-04).
