@@ -4,6 +4,7 @@
 {% block content %}
 <h1>Manage categories</h1>
 <p><a href="{{ url_for('catalog.demand') }}">Category demand report</a></p>
+<p>Deactivating a category unlists all its items. Owners can list them again under an active category.</p>
 <form class="stacked-form" method="post" action="{{ url_for('catalog.create_category') }}">
     {{ csrf() }}
     <label class="field">New category name <input name="name" required maxlength="80"></label>

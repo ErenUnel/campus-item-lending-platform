@@ -1,5 +1,5 @@
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
-from psycopg.errors import DeadlockDetected
+from psycopg.errors import DeadlockDetected, LockNotAvailable
 
 from csrf import validate_csrf_token
 from services.catalog import CONDITIONS, ITEM_FIELDS, MAX_ID, CatalogError, InvalidItem
@@ -32,6 +32,7 @@ def create_catalog_blueprint(service, account_id_reader):
         return render_template("error.html", title="Catalog", message=str(error)), error.status
 
     @blueprint.errorhandler(DeadlockDetected)
+    @blueprint.errorhandler(LockNotAvailable)
     def concurrent_change(_error):
         return render_template(
             "error.html", title="Conflict", message="A concurrent change occurred. Please try again."
