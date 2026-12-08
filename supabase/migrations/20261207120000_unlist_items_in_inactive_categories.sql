@@ -4,6 +4,13 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 BEGIN
+    -- Listing edits and borrow acceptance can already hold an item lock
+    -- while waiting for the category. Abort this update if an item is busy.
+    PERFORM 1
+    FROM public.item
+    WHERE category_id = NEW.category_id AND is_listed
+    FOR NO KEY UPDATE NOWAIT;
+
     UPDATE public.item
     SET is_listed = FALSE
     WHERE category_id = NEW.category_id AND is_listed;
