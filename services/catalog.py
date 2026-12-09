@@ -7,6 +7,13 @@ MAX_ID = 2**63 - 1
 CONDITIONS = ("new", "good", "fair", "worn")
 ITEM_FIELDS = {"title": 120, "description": 10000, "pickup_location": 160}
 PAGE_SIZE = 24
+# Browse sort keys and their labels; the first one is the default.
+SORT_OPTIONS = {
+    "newest": "Newest first",
+    "oldest": "Oldest first",
+    "title": "Title (A–Z)",
+    "condition": "Best condition first",
+}
 
 
 class CatalogError(Exception):
@@ -60,18 +67,33 @@ class CatalogService:
             self._actor(repo, account_id, role="admin" if admin else None)
             return repo.categories(include_inactive=admin)
 
-    def browse(self, account_id, category, keyword, page, *, own=False):
+    def category_overview(self, account_id):
+        with self.transaction() as repo:
+            self._actor(repo, account_id)
+            return repo.categories_with_counts()
+
+    def browse(self, account_id, category, keyword, page, *, condition="", sort="", own=False):
         category_id = parse_id(category) if category else None
         if len(keyword) > 120 or "\x00" in keyword:
             raise CatalogError(400, "Enter a keyword of at most 120 characters.")
+        if condition and condition not in CONDITIONS:
+            raise CatalogError(400, "Choose a valid condition.")
+        sort = sort or next(iter(SORT_OPTIONS))
+        if sort not in SORT_OPTIONS:
+            raise CatalogError(400, "Choose a valid sort order.")
         offset = (page - 1) * PAGE_SIZE
         with self.transaction() as repo:
             actor = self._actor(repo, account_id)
             if own:
                 items = repo.my_items(account_id, PAGE_SIZE + 1, offset)
             else:
-                items = repo.browse(category_id, keyword.strip(), PAGE_SIZE + 1, offset)
-            return items[:PAGE_SIZE], len(items) > PAGE_SIZE, repo.categories(), actor["role"]
+                items = repo.browse(
+                    category_id, keyword.strip(), condition or None, sort, PAGE_SIZE + 1, offset
+                )
+            total = items[0]["total_count"] if items and not own else None
+            return (
+                items[:PAGE_SIZE], len(items) > PAGE_SIZE, total, repo.categories(), actor["role"]
+            )
 
     def item_detail(self, account_id, item_id):
         with self.transaction() as repo:

@@ -31,21 +31,45 @@
             {% endfor %}
         </select>
     </label>
+    <label class="field">Condition
+        <select name="condition">
+            <option value="">Any condition</option>
+            {% for option in conditions %}
+            <option value="{{ option }}"{% if option == condition %} selected{% endif %}>{{ option|capitalize }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label class="field">Sort by
+        <select name="sort">
+            {% for key, label in sort_options.items() %}
+            <option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
     <button type="submit">Search</button>
 </form>
+{% set search_text = keyword.strip() %}
+{% set category_name = (categories | selectattr('category_id', 'equalto', category|int) | map(attribute='name') | first) if category else None %}
+<p class="muted" role="status">
+    {{ total or 0 }} {{ 'listing' if total == 1 else 'listings' }} found
+    {%- if search_text %} for “{{ search_text }}”{% endif %}
+    {%- if category_name %} in {{ category_name }}{% endif %}
+    {%- if condition %} · {{ condition|capitalize }} condition{% endif %}
+    {% if search_text or category or condition %}· <a href="{{ url_for('catalog.items') }}">Clear filters</a>{% endif %}
+</p>
 {% endif %}
 {% for item in items %}
 <article class="card">
     <h2 class="review-comment"><a href="{{ url_for('catalog.item', item_id=item.item_id) }}">{{ item.title }}</a></h2>
-    <p>{{ item.category_name }} · {{ item.condition|capitalize }}</p>
+    <p>{{ item.category_name }} · {{ item.condition|capitalize }}{% if not own %} · <span class="muted">by {{ item.owner_name }}</span>{% endif %}</p>
     {% if own and (not item.is_listed or not item.category_active) %}<p>{{ hidden_reason(item) }}</p>{% endif %}
 </article>
 {% else %}
 <p>No listings found.</p>
 {% endfor %}
 <nav class="pagination" aria-label="Listing pages">
-    {% if page > 1 %}<a href="{{ url_for(request.endpoint, category=category, q=keyword, page=page-1) }}">Previous</a>{% endif %}
+    {% if page > 1 %}<a href="{{ url_for(request.endpoint, category=category, q=keyword, condition=condition, sort=sort, page=page-1) }}">Previous</a>{% endif %}
     {% if page > 1 or has_next %}<span>Page {{ page }}</span>{% endif %}
-    {% if has_next %}<a href="{{ url_for(request.endpoint, category=category, q=keyword, page=page+1) }}">Next</a>{% endif %}
+    {% if has_next %}<a href="{{ url_for(request.endpoint, category=category, q=keyword, condition=condition, sort=sort, page=page+1) }}">Next</a>{% endif %}
 </nav>
 {% endblock %}

@@ -2,7 +2,9 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from psycopg.errors import DeadlockDetected, LockNotAvailable
 
 from csrf import validate_csrf_token
-from services.catalog import CONDITIONS, ITEM_FIELDS, MAX_ID, CatalogError, InvalidItem
+from services.catalog import (
+    CONDITIONS, ITEM_FIELDS, MAX_ID, SORT_OPTIONS, CatalogError, InvalidItem,
+)
 
 
 _ID = f"int(min=1,max={MAX_ID})"
@@ -40,7 +42,7 @@ def create_catalog_blueprint(service, account_id_reader):
 
     @blueprint.get("/categories")
     def categories():
-        categories = service.category_list(g.catalog_actor_id)
+        categories = service.category_overview(g.catalog_actor_id)
         return render_template("catalog/categories.html", categories=categories)
 
     def render_items(*, own=False):
@@ -49,12 +51,15 @@ def create_catalog_blueprint(service, account_id_reader):
             abort(400, description="Invalid page number.")
         category = request.args.get("category", "") if not own else ""
         keyword = request.args.get("q", "") if not own else ""
-        items, has_next, categories, role = service.browse(
-            g.catalog_actor_id, category, keyword, page, own=own
+        condition = request.args.get("condition", "") if not own else ""
+        sort = request.args.get("sort", "") if not own else ""
+        items, has_next, total, categories, role = service.browse(
+            g.catalog_actor_id, category, keyword, page, condition=condition, sort=sort, own=own
         )
         return render_template(
             "catalog/items.html", items=items, categories=categories, role=role,
-            page=page, has_next=has_next, own=own, category=category, keyword=keyword,
+            page=page, has_next=has_next, total=total, own=own, category=category, keyword=keyword,
+            condition=condition, sort=sort, conditions=CONDITIONS, sort_options=SORT_OPTIONS,
         )
 
     @blueprint.get("/items")

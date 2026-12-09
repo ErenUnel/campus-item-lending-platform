@@ -9,11 +9,20 @@ _DEMAND_SQL = (
 
 _ITEM_SELECT = """
     SELECT i.*, c.name AS category_name, c.is_active AS category_active,
-           a.is_active AS owner_active
+           a.is_active AS owner_active, a.full_name AS owner_name
     FROM public.item AS i
     JOIN public.category AS c USING (category_id)
     JOIN public.account AS a ON a.account_id = i.owner_id
 """
+
+
+# Browse sort options. Keys must match services.catalog.SORT_OPTIONS.
+_BROWSE_ORDER = {
+    "newest": "item_id DESC",
+    "oldest": "item_id ASC",
+    "title": "lower(title), item_id DESC",
+    "condition": "array_position(ARRAY['new', 'good', 'fair', 'worn']::text[], condition::text), item_id DESC",
+}
 
 
 class CatalogRepository:
@@ -39,6 +48,22 @@ class CatalogRepository:
             ORDER BY lower(name), category_id
             """,
             (include_inactive,), many=True,
+        )
+
+    def categories_with_counts(self):
+        # Active categories with the number of listings a student can see in each one.
+        return self._fetch(
+            """
+            SELECT c.category_id, c.name,
+                   COUNT(i.item_id) FILTER (WHERE i.is_listed AND a.is_active) AS item_count
+            FROM public.category AS c
+            LEFT JOIN public.item AS i ON i.category_id = c.category_id
+            LEFT JOIN public.account AS a ON a.account_id = i.owner_id
+            WHERE c.is_active
+            GROUP BY c.category_id, c.name
+            ORDER BY lower(c.name), c.category_id
+            """,
+            many=True,
         )
 
     def active_category(self, category_id):
@@ -68,16 +93,24 @@ class CatalogRepository:
             (category_id,),
         )
 
-    def browse(self, category_id, keyword, limit, offset):
+    def browse(self, category_id, keyword, condition, sort, limit, offset):
+        # The ORDER BY clause comes only from the fixed _BROWSE_ORDER mapping; user input never
+        # reaches the SQL text (NFR-02). An unknown sort key raises KeyError.
+        # total_count is the number of matching listings before LIMIT/OFFSET (window function),
+        # so the page can show how many results the filters found.
         return self._fetch(
-            _ITEM_SELECT + """
-            WHERE i.is_listed AND c.is_active AND a.is_active
-              AND (%(category_id)s::bigint IS NULL OR i.category_id = %(category_id)s)
-              AND (strpos(lower(i.title), lower(%(keyword)s)) > 0
-                   OR strpos(lower(i.description), lower(%(keyword)s)) > 0)
-            ORDER BY i.item_id DESC LIMIT %(limit)s OFFSET %(offset)s
+            "SELECT COUNT(*) OVER () AS total_count, listing.* FROM (" + _ITEM_SELECT + """
+                WHERE i.is_listed AND c.is_active AND a.is_active
+                  AND (%(category_id)s::bigint IS NULL OR i.category_id = %(category_id)s)
+                  AND (%(condition)s::text IS NULL OR i.condition = %(condition)s)
+                  AND (strpos(lower(i.title), lower(%(keyword)s)) > 0
+                       OR strpos(lower(i.description), lower(%(keyword)s)) > 0)
+            ) AS listing
+            ORDER BY """ + _BROWSE_ORDER[sort] + """
+            LIMIT %(limit)s OFFSET %(offset)s
             """,
-            {"category_id": category_id, "keyword": keyword, "limit": limit, "offset": offset},
+            {"category_id": category_id, "keyword": keyword, "condition": condition,
+             "limit": limit, "offset": offset},
             many=True,
         )
 

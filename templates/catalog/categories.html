@@ -4,7 +4,10 @@
 <h1>Categories</h1>
 <ul>
 {% for category in categories %}
-    <li><a href="{{ url_for('catalog.items', category=category.category_id) }}">{{ category.name }}</a></li>
+    <li>
+        <a href="{{ url_for('catalog.items', category=category.category_id) }}">{{ category.name }}</a>
+        <span class="muted">({{ category.item_count }} {{ 'listing' if category.item_count == 1 else 'listings' }})</span>
+    </li>
 {% else %}
     <li>No active categories.</li>
 {% endfor %}

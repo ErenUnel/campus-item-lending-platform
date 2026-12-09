@@ -5,6 +5,13 @@
 <h1 class="review-comment">{{ item.title }}</h1>
 {% if not visible %}<p class="notice">{{ hidden_reason(item) }}</p>{% endif %}
 <dl class="loan-summary review-comment">
+    {% if not owner %}
+    <div><dt>Owner</dt><dd>
+        {% if catalog_has_endpoint('reviews.profile_ratings') %}
+            <a href="{{ url_for('reviews.profile_ratings', account_id=item.owner_id) }}">{{ item.owner_name }}</a>
+        {% else %}{{ item.owner_name }}{% endif %}
+    </dd></div>
+    {% endif %}
     <div><dt>Category</dt><dd>{{ item.category_name }}</dd></div>
     <div><dt>Condition</dt><dd>{{ item.condition|capitalize }}</dd></div>
     <div><dt>Pickup location</dt><dd>{{ item.pickup_location }}</dd></div>
