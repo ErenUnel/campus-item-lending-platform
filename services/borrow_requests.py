@@ -1,4 +1,4 @@
-from services.availability import check_dates_not_past, parse_date_range, parse_positive_id
+from services.availability import check_times_not_past, parse_datetime_range, parse_positive_id
 from services.loans import LoanError, open_accepted_loan
 
 
@@ -30,7 +30,7 @@ class BorrowRequestService:
     # -------------------------------------------------------------- FR-06 (create)
     def submit(self, borrower_id, form):
         errors = {}
-        start_date, end_date, values = parse_date_range(form, errors)
+        start_at, end_at, values = parse_datetime_range(form, errors)
         values["item_id"] = form.get("item_id", "").strip()
         item_id = parse_positive_id(values["item_id"])
         if item_id is None:
@@ -53,16 +53,16 @@ class BorrowRequestService:
                 raise RequestValidationError(
                     f"“{item['title']}” is not accepting requests at the moment.", values
                 )
-            check_dates_not_past(start_date, end_date, item["today"], errors)
+            check_times_not_past(start_at, end_at, item["now"], errors)
             if errors:
                 raise RequestValidationError(next(iter(errors.values())), values)
-            if not requests.window_covers(item_id, start_date, end_date):
+            if not requests.window_covers(item_id, start_at, end_at):
                 raise RequestValidationError(
-                    f"“{item['title']}” is not offered for all of these dates.", values
+                    f"“{item['title']}” is not offered for all of this time period.", values
                 )
             # The search page may be older than a loan accepted since then. Such a request
             # could never be accepted, so it is refused now.
-            booking = requests.find_booking_conflict(item_id, start_date, end_date)
+            booking = requests.find_booking_conflict(item_id, start_at, end_at)
             if booking["has_overdue_loan"]:
                 raise RequestValidationError(
                     f"“{item['title']}” has not been returned by its last borrower yet, so it "
@@ -71,17 +71,17 @@ class BorrowRequestService:
                 )
             if booking["overlaps_booking"]:
                 raise RequestValidationError(
-                    f"“{item['title']}” is already booked for some of these dates. "
-                    "Choose other dates.",
+                    f"“{item['title']}” is already booked during part of this time period. "
+                    "Choose another time range.",
                     values,
                 )
-            if requests.has_overlapping_pending_request(item_id, borrower_id, start_date, end_date):
+            if requests.has_overlapping_pending_request(item_id, borrower_id, start_at, end_at):
                 raise RequestValidationError(
-                    f"You already have a pending request for “{item['title']}” on "
-                    "overlapping dates.",
+                    f"You already have a pending request for “{item['title']}” during an "
+                    "overlapping time period.",
                     values,
                 )
-            requests.insert_request(item_id, borrower_id, start_date, end_date)
+            requests.insert_request(item_id, borrower_id, start_at, end_at)
             return item["title"]
 
     # -------------------------------------------------------------- FR-06 (read)
@@ -121,15 +121,15 @@ class BorrowRequestService:
         Returns the new loan ID and how many competing requests were rejected."""
         with self.request_transaction() as (requests, loans, notifications):
             request = self._lock_for_owner(requests, loans, request_id, owner_id)
-            if request["end_date"] < request["today"]:
-                raise RequestError("conflict", "The requested dates have passed.")
+            if request["end_at"] <= request["now"]:
+                raise RequestError("conflict", "The requested time period has passed.")
             if not request["is_listed"]:
                 raise RequestError("conflict", "The item is unlisted. List it again first.")
             if not request["borrower_active"]:
                 raise RequestError("conflict", "The borrower's account is closed.")
             if not request["is_covered"]:
                 raise RequestError(
-                    "conflict", "No availability window covers the requested dates any more."
+                    "conflict", "No availability window covers the requested time period any more."
                 )
 
             category = requests.lock_category_for_item(request["item_id"])
@@ -147,7 +147,7 @@ class BorrowRequestService:
             notifications.create(request["borrower_id"], request_id, "accepted", decided_at)
 
             rejected = requests.reject_competing_requests(
-                request["item_id"], request_id, request["start_date"], request["end_date"], decided_at
+                request["item_id"], request_id, request["start_at"], request["end_at"], decided_at
             )
             for competing in rejected:
                 notifications.create(

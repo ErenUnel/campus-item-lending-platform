@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'availability/_date_fields.html' import datetime_range_fields, time_presets_datalist %}
 
 {% block title %}Find available items{% endblock %}
 
@@ -7,27 +8,21 @@
         <h1>Find available items</h1>
         <a href="{{ url_for('requests.index', direction='outgoing') }}">My requests</a>
     </div>
-    <p class="muted">Choose the days you need the item. Only items offered for the whole period and not booked by someone else are shown.</p>
+    <p class="muted">Choose the dates and hours you need the item. Each matching availability window that is free of bookings is listed separately.</p>
     {% if errors.item_id %}
         <p class="field-error" role="alert">{{ errors.item_id }}</p>
     {% elif values.item_id %}
         <p>Searching this listing only. <a href="{{ url_for('availability.search') }}">Search all listings</a></p>
     {% endif %}
 
+    {{ time_presets_datalist(time_presets) }}
+
     <form method="get" action="{{ url_for('availability.search') }}" class="stacked-form card" novalidate>
         {% if values.item_id and not errors.item_id %}
             <input type="hidden" name="item_id" value="{{ values.item_id }}">
         {% endif %}
-        {% for name, label in [('start_date', 'First day'), ('end_date', 'Last day')] %}
-            <div class="field{% if errors[name] %} has-error{% endif %}">
-                <label for="search-{{ name }}">{{ label }}</label>
-                <input id="search-{{ name }}" name="{{ name }}" type="date" required value="{{ values[name] }}"
-                       {% if errors[name] %}aria-invalid="true" aria-describedby="search-{{ name }}-error"{% endif %}>
-                {% if errors[name] %}
-                    <p class="field-error" id="search-{{ name }}-error">{{ errors[name] }}</p>
-                {% endif %}
-            </div>
-        {% endfor %}
+
+        {{ datetime_range_fields('search', values, errors, today) }}
 
         <div class="field{% if errors.category_id %} has-error{% endif %}">
             <label for="search-category">Category <span class="muted">(optional)</span></label>
@@ -60,11 +55,11 @@
     {% endif %}
 
     {% if results is not none %}
-        <h2>Free from {{ values.start_date }} to {{ values.end_date }}</h2>
+        <h2>Matching windows for {{ values.start_date }} {{ values.start_time }} – {{ values.end_date }} {{ values.end_time }}</h2>
         {% if results %}
             {% set last_number = first_number + results | length - 1 %}
             <p class="muted">
-                {{ match_count }} item{{ '' if match_count == 1 else 's' }} found{% if page_count > 1 %}, showing {{ first_number }}–{{ last_number }}{% endif %}.
+                {{ match_count }} available window{{ '' if match_count == 1 else 's' }} found{% if page_count > 1 %}, showing {{ first_number }}–{{ last_number }}{% endif %}.
             </p>
             <div class="table-scroll" role="region" aria-label="Available items" tabindex="0">
                 <table>
@@ -74,6 +69,7 @@
                             <th scope="col">Category</th>
                             <th scope="col">Condition</th>
                             <th scope="col">Owner</th>
+                            <th scope="col">Available slot</th>
                             <th scope="col">Pickup location</th>
                             <th scope="col"><span class="visually-hidden">Request</span></th>
                         </tr>
@@ -85,14 +81,33 @@
                                 <td>{{ item.category_name }}</td>
                                 <td>{{ item.condition | capitalize }}</td>
                                 <td><a href="{{ url_for('reviews.profile_ratings', account_id=item.owner_id) }}">{{ item.owner_name }}</a></td>
+                                <td>
+                                    <time datetime="{{ item.slot_start_at.isoformat() }}">{{ format_dt_range(item.slot_start_at, item.slot_end_at) }}</time>
+                                    <div>
+                                        {% if item.is_full_match %}
+                                            <span class="match-tag">Full match</span>
+                                        {% else %}
+                                            <span class="match-tag partial">Available slot</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if item.window_start_at != item.slot_start_at or item.window_end_at != item.slot_end_at %}
+                                        <span class="muted event-time">Window: {{ format_dt_range(item.window_start_at, item.window_end_at) }}</span>
+                                    {% endif %}
+                                </td>
                                 <td>{{ item.pickup_location }}</td>
                                 <td>
                                     <form method="post" action="{{ url_for('requests.submit') }}">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <input type="hidden" name="item_id" value="{{ item.item_id }}">
                                         <input type="hidden" name="search_item_id" value="{{ values.item_id }}">
-                                        <input type="hidden" name="start_date" value="{{ values.start_date }}">
-                                        <input type="hidden" name="end_date" value="{{ values.end_date }}">
+                                        <input type="hidden" name="start_date" value="{{ item.slot_start_at | to_istanbul_date }}">
+                                        <input type="hidden" name="start_time" value="{{ item.slot_start_at | to_istanbul_time }}">
+                                        <input type="hidden" name="end_date" value="{{ item.slot_end_at | to_istanbul_date }}">
+                                        <input type="hidden" name="end_time" value="{{ item.slot_end_at | to_istanbul_time }}">
+                                        <input type="hidden" name="search_start_date" value="{{ values.start_date }}">
+                                        <input type="hidden" name="search_start_time" value="{{ values.start_time }}">
+                                        <input type="hidden" name="search_end_date" value="{{ values.end_date }}">
+                                        <input type="hidden" name="search_end_time" value="{{ values.end_time }}">
                                         <input type="hidden" name="category_id" value="{{ values.category_id }}">
                                         <input type="hidden" name="q" value="{{ values.q }}">
                                         <input type="hidden" name="page" value="{{ page }}">
@@ -108,7 +123,9 @@
             {% if page_count > 1 %}
                 {% set page_args = {
                     'start_date': values.start_date,
+                    'start_time': values.start_time,
                     'end_date': values.end_date,
+                    'end_time': values.end_time,
                     'category_id': values.category_id or none,
                     'item_id': values.item_id or none,
                     'q': values.q or none,
@@ -125,9 +142,9 @@
             {% endif %}
         {% else %}
             {% if values.item_id %}
-                <p>This listing is unavailable for these dates. Try other dates.</p>
+                <p>This listing has no free window in this time range. Try another date or time.</p>
             {% else %}
-                <p>No item is free for these dates. Try other dates or remove a filter.</p>
+                <p>No availability window matches this time range. Try another date or time or remove a filter.</p>
             {% endif %}
         {% endif %}
     {% endif %}

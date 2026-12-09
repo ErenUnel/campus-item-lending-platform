@@ -85,10 +85,10 @@ class LoanService:
                 raise LoanError("conflict", "The loan cannot change from its current status.")
 
             clock = loans.transition_time()
-            if action == "pickup":
-                self._validate_pickup(loans, loan_id, loan, clock["today"])
-
             occurred_at = clock["occurred_at"]
+            if action == "pickup":
+                self._validate_pickup(loans, loan_id, loan, occurred_at)
+
             updated = loans.update_status(loan_id, transition.next_status, occurred_at)
             loans.append_event(loan_id, actor_id, transition.next_status, occurred_at)
 
@@ -96,8 +96,8 @@ class LoanService:
             notify(recipient_id, loan["request_id"], transition.notification_kind, occurred_at)
             return updated
 
-    def _validate_pickup(self, loans, loan_id, loan, today):
-        if not loan["start_date"] <= today <= loan["end_date"]:
-            raise LoanError("conflict", "Pickup is outside the booked dates.")
+    def _validate_pickup(self, loans, loan_id, loan, occurred_at):
+        if not loan["start_at"] <= occurred_at < loan["end_at"]:
+            raise LoanError("conflict", "Pickup is outside the booked time window.")
         if loans.has_other_checked_out_loan(loan["item_id"], loan_id):
             raise LoanError("conflict", "The item is still checked out on another loan.")

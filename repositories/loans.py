@@ -17,12 +17,12 @@ class LoanRepository:
             """
             SELECT l.loan_id, l.status, l.picked_up_at, l.return_reported_at,
                    l.completed_at, br.item_id, i.title AS item_title,
-                   i.owner_id, br.borrower_id, br.start_date, br.end_date,
+                   i.owner_id, br.borrower_id, br.start_at, br.end_at,
                    (l.status = 'awaiting_pickup' AND
-                    br.end_date < (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
+                    br.end_at <= statement_timestamp()
                    ) AS is_expired,
-                   ((statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
-                    BETWEEN br.start_date AND br.end_date) AS pickup_in_window,
+                   (statement_timestamp() >= br.start_at
+                    AND statement_timestamp() < br.end_at) AS pickup_in_window,
                    other.account_id AS other_party_id,
                    other.full_name AS other_party_name,
                    cp.contact_method AS other_party_contact_method,
@@ -77,7 +77,7 @@ class LoanRepository:
         return self._fetchone(
             """
             SELECT l.status, l.request_id, br.item_id, i.owner_id, br.borrower_id,
-                   br.start_date, br.end_date
+                   br.start_at, br.end_at
             FROM public.loan AS l
             JOIN public.borrow_request AS br ON br.request_id = l.request_id
             JOIN public.item AS i ON i.item_id = br.item_id
@@ -90,12 +90,7 @@ class LoanRepository:
 
     def transition_time(self):
         # The transaction may have started before a competing transaction released its locks.
-        return self._fetchone(
-            """
-            SELECT statement_timestamp() AS occurred_at,
-                   (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date AS today
-            """
-        )
+        return self._fetchone("SELECT statement_timestamp() AS occurred_at")
 
     def has_other_checked_out_loan(self, item_id, loan_id):
         return self._fetchone(
@@ -163,11 +158,10 @@ class LoanRepository:
                     WHERE booked.item_id = requested.item_id
                         AND l.status IN ('awaiting_pickup', 'active', 'return_reported')
                         AND (
-                            (booked.start_date <= requested.end_date
-                             AND booked.end_date >= requested.start_date)
+                            (booked.start_at < requested.end_at
+                             AND booked.end_at > requested.start_at)
                             OR (l.status IN ('active', 'return_reported')
-                                AND booked.end_date <
-                                    (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date)
+                                AND booked.end_at < statement_timestamp())
                         )
                 )
             ON CONFLICT (request_id) DO NOTHING
