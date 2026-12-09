@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% from 'accounts/_fields.html' import text_field %}
+
+{% block title %}Confirm your e-mail{% endblock %}
+
+{% block content %}
+    <h1>Confirm your e-mail</h1>
+    <p class="muted">
+        We sent a {{ code_length }}-digit code to <strong>{{ email }}</strong>.
+        It is valid for {{ valid_minutes }} minutes. Your account is created when you enter it.
+    </p>
+
+    <form method="post" action="{{ url_for('accounts.verify_submit') }}" class="stacked-form card" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if errors.form %}
+            <p class="field-error" role="alert">{{ errors.form }}</p>
+        {% endif %}
+        {{ text_field('code', 'Verification code', {}, errors, autocomplete='one-time-code', maxlength=code_length) }}
+        <button type="submit">Confirm and create account</button>
+    </form>
+
+    <form method="post" action="{{ url_for('accounts.resend_code') }}" class="nav-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p class="muted">
+            No e-mail? Check your spam folder, or
+            <button type="submit" class="link-button">send a new code</button>.
+            Wrong details? <a href="{{ url_for('accounts.register') }}">Register again</a>.
+        </p>
+    </form>
+{% endblock %}

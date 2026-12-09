@@ -11,18 +11,42 @@ _LOAN_HISTORY_QUERY = (
 _OPEN_LOAN_STATUSES = ("awaiting_pickup", "active", "return_reported")
 
 
+# Locks one waiting registration and evaluates its time limits with the database clock.
+# {column} is filled in by the repository with pending_id or email, never with user input.
+_LOCK_PENDING_QUERY = """
+    SELECT pending_id, student_no, email, full_name, password_hash, contact_method,
+           code_hash, failed_attempts, codes_sent, window_started_at,
+           expires_at <= statement_timestamp() AS is_expired,
+           code_sent_at > statement_timestamp() - make_interval(secs => %s) AS in_cooldown,
+           window_started_at > statement_timestamp() - interval '24 hours' AS window_open
+    FROM public.pending_registration
+    WHERE {column} = %s
+    FOR UPDATE
+"""
+
+
 class AccountRepository:
     def __init__(self, connection):
         self.connection = connection
 
     # ------------------------------------------------------------------ sign-in
     def find_for_login(self, email):
+        """The active account with this e-mail or, if there is none, the most recently created
+        closed one (several closed accounts can share an e-mail after re-registration)."""
         return self._fetchone(
             """
             SELECT account_id, password_hash, is_active
             FROM public.account
             WHERE email = %s
+            ORDER BY is_active DESC, account_id DESC
+            LIMIT 1
             """,
+            (email,),
+        )
+
+    def find_pending_for_login(self, email):
+        return self._fetchone(
+            "SELECT pending_id, password_hash FROM public.pending_registration WHERE email = %s",
             (email,),
         )
 
@@ -35,11 +59,16 @@ class AccountRepository:
 
     # ------------------------------------------------------------------ registration
     def find_taken_identifiers(self, student_no, email):
-        """Return which of the two unique values are already used."""
+        """Return which of the two values an active account already uses. Closed accounts do
+        not count: registering again with their values creates a new account."""
         row = self._fetchone(
             """
-            SELECT EXISTS (SELECT 1 FROM public.account WHERE student_no = %s) AS student_no,
-                   EXISTS (SELECT 1 FROM public.account WHERE email = %s) AS email
+            SELECT EXISTS (
+                       SELECT 1 FROM public.account WHERE student_no = %s AND is_active
+                   ) AS student_no,
+                   EXISTS (
+                       SELECT 1 FROM public.account WHERE email = %s AND is_active
+                   ) AS email
             """,
             (student_no, email),
         )
@@ -63,6 +92,106 @@ class AccountRepository:
             (account["account_id"], contact_method),
         )
         return account["account_id"]
+
+    # ------------------------------------------------------------------ e-mail verification
+    def delete_stale_pending_registrations(self):
+        """Remove registrations whose code expired and whose 24-hour sending window is over.
+        SKIP LOCKED: rows another transaction is using are left for a later clean-up, so two
+        registrations cleaning up at the same moment never wait for each other."""
+        self._execute(
+            """
+            DELETE FROM public.pending_registration
+            WHERE pending_id IN (
+                SELECT pending_id
+                FROM public.pending_registration
+                WHERE expires_at <= statement_timestamp()
+                    AND window_started_at <= statement_timestamp() - interval '24 hours'
+                FOR UPDATE SKIP LOCKED
+            )
+            """
+        )
+
+    def lock_pending_by_id(self, pending_id, cooldown_seconds):
+        return self._fetchone(
+            _LOCK_PENDING_QUERY.format(column="pending_id"), (cooldown_seconds, pending_id)
+        )
+
+    def lock_pending_by_email(self, email, cooldown_seconds):
+        return self._fetchone(
+            _LOCK_PENDING_QUERY.format(column="email"), (cooldown_seconds, email)
+        )
+
+    def get_pending_email(self, pending_id):
+        row = self._fetchone(
+            "SELECT email FROM public.pending_registration WHERE pending_id = %s",
+            (pending_id,),
+        )
+        return None if row is None else row["email"]
+
+    def insert_pending_registration(
+        self, values, password_hash, code_hash, valid_minutes, codes_sent, window_started_at
+    ):
+        """window_started_at None starts a new 24-hour sending window now."""
+        return self._fetchone(
+            """
+            INSERT INTO public.pending_registration
+                (student_no, email, full_name, password_hash, contact_method, code_hash,
+                 expires_at, codes_sent, window_started_at)
+            VALUES (%(student_no)s, %(email)s, %(full_name)s, %(password_hash)s,
+                    %(contact_method)s, %(code_hash)s,
+                    statement_timestamp() + make_interval(mins => %(valid_minutes)s),
+                    %(codes_sent)s, COALESCE(%(window_started_at)s, statement_timestamp()))
+            RETURNING pending_id
+            """,
+            {
+                **values,
+                "password_hash": password_hash,
+                "code_hash": code_hash,
+                "valid_minutes": valid_minutes,
+                "codes_sent": codes_sent,
+                "window_started_at": window_started_at,
+            },
+        )["pending_id"]
+
+    def replace_pending_code(self, pending_id, code_hash, valid_minutes):
+        """New code for the same registration: wrong attempts start again from zero, and the
+        24-hour sending window starts again if the previous one is over."""
+        self._execute(
+            """
+            UPDATE public.pending_registration
+            SET code_hash = %(code_hash)s,
+                failed_attempts = 0,
+                code_sent_at = statement_timestamp(),
+                expires_at = statement_timestamp() + make_interval(mins => %(valid_minutes)s),
+                codes_sent = CASE
+                    WHEN window_started_at > statement_timestamp() - interval '24 hours'
+                        THEN codes_sent + 1
+                    ELSE 1
+                END,
+                window_started_at = CASE
+                    WHEN window_started_at > statement_timestamp() - interval '24 hours'
+                        THEN window_started_at
+                    ELSE statement_timestamp()
+                END
+            WHERE pending_id = %(pending_id)s
+            """,
+            {"pending_id": pending_id, "code_hash": code_hash, "valid_minutes": valid_minutes},
+        )
+
+    def record_failed_attempt(self, pending_id):
+        self._execute(
+            """
+            UPDATE public.pending_registration
+            SET failed_attempts = failed_attempts + 1
+            WHERE pending_id = %s
+            """,
+            (pending_id,),
+        )
+
+    def delete_pending_registration(self, pending_id):
+        self._execute(
+            "DELETE FROM public.pending_registration WHERE pending_id = %s", (pending_id,)
+        )
 
     # ------------------------------------------------------------------ profile
     def get_active_account(self, account_id):
@@ -207,6 +336,24 @@ class AccountRepository:
                 {"status": status},
             )
             return cursor.fetchall()
+
+    def active_duplicate_exists(self, account_id):
+        """True if another active account uses this account's e-mail or student number, so it
+        cannot be reactivated (its owner registered again after it was closed)."""
+        return self._fetchone(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.account AS target
+                JOIN public.account AS other
+                    ON other.account_id <> target.account_id
+                    AND other.is_active
+                    AND (other.email = target.email OR other.student_no = target.student_no)
+                WHERE target.account_id = %s
+            ) AS duplicate
+            """,
+            (account_id,),
+        )["duplicate"]
 
     def has_history(self, account_id):
         """True if the account ever submitted a request or any of its items was requested."""

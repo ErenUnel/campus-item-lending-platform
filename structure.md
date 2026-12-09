@@ -100,11 +100,14 @@ Owns `account` and `contact_preference`, FR-01 and FR-02, authentication and rol
 Apply `20261129200000_create_account_and_contact_preference.sql` first: every other table
 references `account`. A deferred constraint trigger checks at commit that every account has a
 contact preference, so registration inserts both rows in one transaction.
+`20261209100000_add_email_verification.sql` (after the other migrations) adds e-mail
+verification and allows re-registration; see "Registration and e-mail verification" below.
 
 | Method and route | Operation |
 |---|---|
 | `GET /` | Redirect to the profile when signed in, otherwise to the sign-in page |
-| `GET /auth/register`, `POST /auth/register` | Register with student number, `@itu.edu.tr` e-mail, name, password and contact method; signs the user in |
+| `GET /auth/register`, `POST /auth/register` | Register with student number, `@itu.edu.tr` e-mail, name, password and contact method; e-mails a 6-digit code |
+| `GET /auth/verify`, `POST /auth/verify`, `POST /auth/verify/resend` | Enter the code to create the account and sign in; send a new code |
 | `GET /auth/login`, `POST /auth/login`, `POST /auth/logout` | Sign in with e-mail and password (closed accounts are refused) and sign out |
 | `GET /account`, `POST /account/edit` | View the profile; change the name and contact method |
 | `POST /account/close` | Close the account after password confirmation (rules below) |
@@ -119,6 +122,21 @@ are unlisted and `is_active` becomes `FALSE`. An account can be deleted only if 
 submitted a request and none of its items was ever requested; its unused items (and their
 availability windows, via `ON DELETE CASCADE`) are deleted with it.
 
+Registration and e-mail verification (TA feedback on FR-01):
+
+- `POST /auth/register` stores the form in `pending_registration` (password and code only as
+  salted hashes) and e-mails the code. The `account` row, with a new `account_id`, is created
+  only when the code is confirmed, so unconfirmed sign-ups never appear in the rest of the app.
+- A code is valid for 15 minutes and allows 5 wrong attempts. A new code can be sent after
+  60 seconds, at most 5 codes per e-mail address in 24 hours. Registering again with the same
+  address replaces the waiting registration (new `pending_id`, the daily count is kept).
+- E-mail and student number are unique only among active accounts (partial unique indexes).
+  After closing an account, its owner can register again and gets a new `account_id`; the
+  old account keeps its history and cannot be reactivated while the new one is active.
+- Signing in with the password of a registration that is still waiting opens the code page.
+- Codes are sent over SMTP (`SMTP_*` and `MAIL_FROM` in `.env.example`). Without `SMTP_HOST`
+  they are printed in the terminal that runs Flask, for development and demos.
+
 For other features:
 
 - `g.current_account` (and `current_account` in every template) is the signed-in active
@@ -129,7 +147,7 @@ For other features:
   only if their contact method is `campus_email`; otherwise they meet at the pickup location.
 - Passwords are stored with `werkzeug.security.generate_password_hash` (salted scrypt).
 - Registration always creates students. Make the first administrator in SQL:
-  `UPDATE public.account SET role = 'admin' WHERE email = '…@itu.edu.tr';`
+  `UPDATE public.account SET role = 'admin' WHERE email = '…@itu.edu.tr' AND is_active;`
 - İsmail: the acceptance transaction should re-check `is_active` for both accounts after
   locking the item, because closing an account takes the same item locks.
 
