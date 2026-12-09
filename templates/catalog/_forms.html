@@ -12,3 +12,15 @@
 {% macro error(name, errors) %}
 {% if name in errors %}<p id="error-{{ name }}" class="field-error">{{ errors[name] }}</p>{% endif %}
 {% endmacro %}
+
+{% macro hidden_reason(item) -%}
+    {% if item.unlisted_by_admin -%}
+        Hidden from catalog: an administrator removed this listing.
+    {%- elif not item.category_active -%}
+        Hidden from catalog: the category “{{ item.category_name }}” is inactive.
+    {%- elif not item.is_listed -%}
+        Hidden from catalog: this listing is unlisted.
+    {%- else -%}
+        Hidden from catalog: the owner's account is closed.
+    {%- endif %}
+{%- endmacro %}

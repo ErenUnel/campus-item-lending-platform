@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Category demand</h1>
 <form class="stacked-form" method="get" action="{{ url_for('catalog.demand') }}">
-    <p>Counts requests submitted during the selected dates (Istanbul time) for currently listed items in active categories.</p>
+    <p>Counts requests submitted during the selected dates (Istanbul time) for items currently visible in the catalog. The acceptance rate is the share of all these requests that were accepted.</p>
     <label class="field">Start date <input type="date" name="start_date" value="{{ start or '' }}" required></label>
     <label class="field">End date <input type="date" name="end_date" value="{{ end or '' }}" required></label>
     <button type="submit">Run report</button>
@@ -11,12 +11,12 @@
 {% if rows is not none %}
 <div class="card table-scroll">
 <table>
-    <thead><tr><th scope="col">Category</th><th scope="col">Listings</th><th scope="col">Requests</th><th scope="col">Requests per listing</th></tr></thead>
+    <thead><tr><th scope="col">Category</th><th scope="col">Listings</th><th scope="col">Requests</th><th scope="col">Accepted</th><th scope="col">Requests per listing</th><th scope="col">Acceptance rate</th></tr></thead>
     <tbody>
     {% for row in rows %}
-        <tr><th scope="row">{{ row.name }}</th><td>{{ row.item_count }}</td><td>{{ row.request_count }}</td><td>{{ row.requests_per_listing if row.requests_per_listing is not none else '—' }}</td></tr>
+        <tr><th scope="row">{{ row.name }}</th><td>{{ row.item_count }}</td><td>{{ row.request_count }}</td><td>{{ row.accepted_count }}</td><td>{{ row.requests_per_listing if row.requests_per_listing is not none else '—' }}</td><td>{{ row.acceptance_rate ~ '%' if row.acceptance_rate is not none else '—' }}</td></tr>
     {% else %}
-        <tr><td colspan="4">No active categories.</td></tr>
+        <tr><td colspan="6">No active categories.</td></tr>
     {% endfor %}
     </tbody>
 </table>

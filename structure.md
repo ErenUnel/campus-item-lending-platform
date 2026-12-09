@@ -145,7 +145,7 @@ Owns `category` and `item`, FR-03 and FR-04, and server-side input validation an
 | `POST /items/<item_id>/list` | The owner can publish an unlisted item again if its category is active and an administrator hasn't removed it. |
 | `GET /admin/categories`, `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Manage categories. Category deletion requires that no items reference it. |
 | `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator and prevent its owner from publishing it again. |
-| `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show item counts and borrowing demand by category (Q-02). Open the route without dates to display the report form. |
+| `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show visible item counts, requests, accepted requests and the acceptance rate by category (Q-02). Open the route without dates to display the report form. |
 
 To populate a demo database, apply the account and catalog migrations, create or seed at
 least two active student accounts, and set `DATABASE_URL` to the demo database. Run
@@ -153,6 +153,11 @@ least two active student accounts, and set `DATABASE_URL` to the demo database. 
 sample or `--seed` for different repeatable data. The script requires empty catalog tables.
 After applying the remaining migrations, run `python -m seeds.availability_and_requests`
 once the availability feature is integrated. It attaches windows and requests to the sample items.
+
+For the demonstration, use `python -m seeds.demo_data` instead. Apply all migrations to an empty
+database and set `DATABASE_URL` and `DEMO_PASSWORD` first. It adds five accounts (one administrator),
+8 categories and 11 items with an inactive category, competing requests, an overdue loan and reviews.
+The script's docstring lists the scenarios.
 
 ### İsmail Köylü — Availability and Requests — Implemented
 

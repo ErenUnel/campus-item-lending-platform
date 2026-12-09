@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "catalog/_forms.html" import hidden_reason %}
 {% block title %}{{ 'My listings' if own else 'Browse items' }}{% endblock %}
 {% block content %}
 <h1>{{ 'My listings' if own else 'Browse items' }}</h1>
@@ -37,7 +38,7 @@
 <article class="card">
     <h2 class="review-comment"><a href="{{ url_for('catalog.item', item_id=item.item_id) }}">{{ item.title }}</a></h2>
     <p>{{ item.category_name }} · {{ item.condition|capitalize }}</p>
-    {% if own and (not item.is_listed or not item.category_active) %}<p>Hidden from catalog</p>{% endif %}
+    {% if own and (not item.is_listed or not item.category_active) %}<p>{{ hidden_reason(item) }}</p>{% endif %}
 </article>
 {% else %}
 <p>No listings found.</p>
