@@ -18,10 +18,13 @@ from csrf import validate_csrf_token
 from db import DatabaseNotConfigured
 from routes.loans import read_session_account_id
 from services.accounts import (
+    CODE_LENGTH,
+    CODE_VALID_MINUTES,
     CONTACT_METHODS,
     PASSWORD_MIN_LENGTH,
     AccountError,
     AccountValidationError,
+    RegistrationNotFound,
 )
 
 
@@ -38,10 +41,24 @@ def _valid_account_id(account_id):
     return type(account_id) is int and 1 <= account_id <= _MAX_ID
 
 
+_PENDING_KEY = "pending_registration_id"
+
+
 def sign_in(account_id):
     """Start a fresh session (new CSRF token) for the authenticated account."""
     session.clear()
     session["account_id"] = account_id
+
+
+def remember_pending_registration(pending_id):
+    """Start a fresh signed-out session that only knows the registration waiting for its code."""
+    session.clear()
+    session[_PENDING_KEY] = pending_id
+
+
+def _pending_registration_id():
+    pending_id = session.get(_PENDING_KEY)
+    return pending_id if _valid_account_id(pending_id) else None
 
 
 def create_account_blueprint(service, account_id_reader=read_session_account_id):
@@ -126,9 +143,40 @@ def create_account_blueprint(service, account_id_reader=read_session_account_id)
             ), 400
         if error.form_name == "login":
             return render_template("accounts/login.html", values=error.values, errors=error.errors), 400
+        if error.form_name == "verify":
+            return render_verify(error.values["email"], error.errors, 400)
         if error.form_name == "profile":
             return render_profile(error.values, error.errors, 400)
         return render_profile(errors=error.errors, status=400)  # close account
+
+    @blueprint.errorhandler(RegistrationNotFound)
+    def registration_not_found(_error):
+        session.pop(_PENDING_KEY, None)
+        flash("This registration is no longer waiting for a code. Register again.")
+        return redirect(url_for("accounts.register"), code=303)
+
+    def render_verify(email, errors=None, status=200):
+        return render_template(
+            "accounts/verify.html",
+            email=email,
+            errors=errors or {},
+            code_length=CODE_LENGTH,
+            valid_minutes=CODE_VALID_MINUTES,
+        ), status
+
+    def pending_required(view):
+        """The verification pages need a registration in the session and a signed-out user."""
+
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            if g.get("current_account") is not None:
+                return redirect(url_for("accounts.profile"))
+            pending_id = _pending_registration_id()
+            if pending_id is None:
+                return redirect(url_for("accounts.register"))
+            return view(pending_id, *args, **kwargs)
+
+        return wrapper
 
     # ------------------------------------------------------------------ FR-01
     @blueprint.get("/")
@@ -150,10 +198,32 @@ def create_account_blueprint(service, account_id_reader=read_session_account_id)
 
     @blueprint.post("/auth/register")
     def register_submit():
-        account_id = service.register(request.form)
+        if g.current_account:
+            return redirect(url_for("accounts.profile"), code=303)
+        pending_id = service.start_registration(request.form)
+        remember_pending_registration(pending_id)
+        flash("We sent a verification code to your campus e-mail address.")
+        return redirect(url_for("accounts.verify"), code=303)
+
+    @blueprint.get("/auth/verify")
+    @pending_required
+    def verify(pending_id):
+        return render_verify(service.get_pending_email(pending_id))
+
+    @blueprint.post("/auth/verify")
+    @pending_required
+    def verify_submit(pending_id):
+        account_id = service.confirm_registration(pending_id, request.form)
         sign_in(account_id)
-        flash("Welcome! Your account has been created.")
+        flash("Welcome! Your e-mail address is confirmed and your account has been created.")
         return redirect(url_for("accounts.profile"), code=303)
+
+    @blueprint.post("/auth/verify/resend")
+    @pending_required
+    def resend_code(pending_id):
+        service.resend_code(pending_id)
+        flash("A new code has been sent. Codes sent earlier no longer work.")
+        return redirect(url_for("accounts.verify"), code=303)
 
     @blueprint.get("/auth/login")
     def login():
@@ -163,8 +233,12 @@ def create_account_blueprint(service, account_id_reader=read_session_account_id)
 
     @blueprint.post("/auth/login")
     def login_submit():
-        account_id = service.authenticate(request.form)
-        sign_in(account_id)
+        kind, record_id = service.authenticate(request.form)
+        if kind == "pending":
+            remember_pending_registration(record_id)
+            flash("Confirm your e-mail address to finish registering.")
+            return redirect(url_for("accounts.verify"), code=303)
+        sign_in(record_id)
         flash("You are signed in.")
         return redirect(url_for("accounts.profile"), code=303)
 

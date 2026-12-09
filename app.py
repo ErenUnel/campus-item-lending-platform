@@ -23,6 +23,7 @@ from routes.notifications import create_notification_blueprint, create_unread_co
 from routes.reviews import create_review_blueprint
 from services.accounts import AccountService
 from services.loans import LoanService
+from services.mailer import create_code_sender
 from services.availability import AvailabilityService
 from services.borrow_requests import BorrowRequestService
 from services.notifications import NotificationService
@@ -45,6 +46,13 @@ def create_app(
         DATABASE_URL=os.getenv("DATABASE_URL"),
         SECRET_KEY=os.getenv("SECRET_KEY"),
         SESSION_COOKIE_SAMESITE="Lax",
+        # Registration codes (services/mailer.py); without SMTP_HOST they are printed instead.
+        SMTP_HOST=os.getenv("SMTP_HOST"),
+        SMTP_PORT=os.getenv("SMTP_PORT"),
+        SMTP_USE_SSL=os.getenv("SMTP_USE_SSL"),
+        SMTP_USERNAME=os.getenv("SMTP_USERNAME"),
+        SMTP_PASSWORD=os.getenv("SMTP_PASSWORD"),
+        MAIL_FROM=os.getenv("MAIL_FROM"),
     )
     if config is not None:
         app.config.update(config)
@@ -61,7 +69,8 @@ def create_app(
             yield AccountRepository(connection), NotificationRepository(connection)
 
     # Registered first: it loads the signed-in account before every request.
-    app.register_blueprint(create_account_blueprint(AccountService(account_transaction), account_id_reader))
+    account_service = AccountService(account_transaction, create_code_sender(app.config))
+    app.register_blueprint(create_account_blueprint(account_service, account_id_reader))
 
     service = LoanService(loan_transaction)
     app.register_blueprint(create_loan_blueprint(service, account_id_reader))
