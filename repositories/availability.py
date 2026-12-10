@@ -193,7 +193,8 @@ class AvailabilityRepository:
         )
 
     def find_uncovered_open_loan(self, item_id):
-        """An open loan of the item that no single window covers any more, or None."""
+        """An open loan of the item that the windows no longer cover, or None. Touching windows
+        count as one continuous range, as when the request was sent and accepted."""
         return self._fetchone(
             """
             SELECT l.loan_id, br.start_at, br.end_at
@@ -201,12 +202,15 @@ class AvailabilityRepository:
             JOIN public.borrow_request AS br ON br.request_id = l.request_id
             WHERE br.item_id = %s
                 AND l.status = ANY(%s)
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM public.availability_period AS ap
-                    WHERE ap.item_id = br.item_id
-                        AND ap.start_at <= br.start_at
-                        AND ap.end_at >= br.end_at
+                AND NOT COALESCE(
+                    tstzrange(br.start_at, br.end_at, '[)') <@ (
+                        SELECT range_agg(tstzrange(ap.start_at, ap.end_at, '[)'))
+                        FROM public.availability_period AS ap
+                        WHERE ap.item_id = br.item_id
+                            AND ap.start_at < br.end_at
+                            AND ap.end_at > br.start_at
+                    ),
+                    FALSE
                 )
             ORDER BY br.start_at
             LIMIT 1

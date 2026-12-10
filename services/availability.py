@@ -456,6 +456,7 @@ class AvailabilityService:
             raise AvailabilityError(
                 "conflict",
                 "This change would leave the accepted loan for "
-                f"{format_dt_range(loan['start_at'], loan['end_at'])} outside every "
-                "availability window. Keep that time period inside one window.",
+                f"{format_dt_range(loan['start_at'], loan['end_at'])} outside the "
+                "availability windows. Keep that time period covered by a window or by "
+                "touching windows.",
             )
