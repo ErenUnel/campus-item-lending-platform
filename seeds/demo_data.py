@@ -178,10 +178,10 @@ class DemoSeeder:
             )
             self.connection.execute(
                 """
-                INSERT INTO public.availability_period (item_id, start_date, end_date)
+                INSERT INTO public.availability_period (item_id, start_at, end_at)
                 VALUES (%s, %s, %s)
                 """,
-                (self.items[key], self.day(-WINDOW_DAYS), self.day(WINDOW_DAYS)),
+                (self.items[key], self.at(-WINDOW_DAYS, 0), self.at(WINDOW_DAYS + 1, 0)),
             )
 
     def add_request(self, item, borrower, sent, first, due, outcome, reviews):
@@ -193,11 +193,11 @@ class DemoSeeder:
         request_id = self.insert(
             """
             INSERT INTO public.borrow_request
-                (item_id, borrower_id, start_date, end_date, status, created_at, decided_at)
+                (item_id, borrower_id, start_at, end_at, status, created_at, decided_at)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             RETURNING request_id
             """,
-            (self.items[item], borrower_id, self.day(first), self.day(due),
+            (self.items[item], borrower_id, self.at(first, 0), self.at(due + 1, 0),
              "accepted" if is_loan else outcome, self.at(sent, 10), decided_at),
         )
         if outcome == "rejected":

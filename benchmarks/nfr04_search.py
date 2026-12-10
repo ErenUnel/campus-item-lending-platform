@@ -1,14 +1,14 @@
-"""NFR-04: measure the date-range search (Q-03) on the benchmark workload.
+"""NFR-04: measure the time-range search (Q-03) on the benchmark workload.
 
 Run on a database seeded with the Milestone 1 workload (about 1,000 items, 10,000 requests and
 5,000 loans; see seeds/availability_and_requests.py):
 
     python -m benchmarks.nfr04_search [--searches 200] [--seed 4]
 
-For random searches by one signed-in user (random dates in the next 120 days, 1-10 days long,
-sometimes with a category or keyword) it measures
+For random searches by one signed-in user (a mix of same-day hourly ranges and multi-day
+ranges in the next 120 days, sometimes with a category or keyword) it measures
   * the query alone: Q-03 executed and fetched through psycopg, as the application runs it
-    (first page of 50 rows) and without the row limit (every matching item), and
+    (first page of 50 rows) and without the row limit (every matching window), and
   * the whole page: GET /items/available through the Flask app (connection, query, template).
 It prints the timing summary and one EXPLAIN ANALYZE plan. Target: every search under 2 s.
 """
@@ -20,14 +20,14 @@ import random
 import statistics
 import sys
 import time
-from datetime import timedelta
+from datetime import datetime, time as dt_time, timedelta
 
 import psycopg
 from psycopg.rows import dict_row
 
 from app import create_app
 from repositories.availability import _AVAILABLE_ITEMS_QUERY
-from services.availability import SEARCH_RESULT_LIMIT, keyword_pattern
+from services.availability import ISTANBUL, SEARCH_RESULT_LIMIT, keyword_pattern
 
 TARGET_SECONDS = 2.0
 KEYWORDS = ["calculator", "racket", "textbook", "tent", "kit", "camera"]
@@ -44,19 +44,31 @@ def summary(label, seconds):
 
 
 def make_searches(cursor, rng, count):
-    cursor.execute("SELECT (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date AS today")
-    today = cursor.fetchone()["today"]
+    cursor.execute("SELECT statement_timestamp() AS now")
+    now_local = cursor.fetchone()["now"].astimezone(ISTANBUL)
+    base_day = now_local.date() + timedelta(days=1)
     cursor.execute("SELECT account_id FROM public.account WHERE is_active AND role = 'student'")
     viewers = [row["account_id"] for row in cursor.fetchall()]
     cursor.execute("SELECT category_id FROM public.category WHERE is_active")
     categories = [row["category_id"] for row in cursor.fetchall()]
     searches = []
     for _ in range(count):
-        start = today + timedelta(days=rng.randint(0, 120))
+        start_day = base_day + timedelta(days=rng.randint(0, 120))
+        if rng.random() < 0.5:
+            # Same-day hourly search (1-6 hours).
+            start_hour = rng.randint(8, 16)
+            start_min = rng.choice((0, 15, 30, 45))
+            start_at = datetime.combine(start_day, dt_time(start_hour, start_min), tzinfo=ISTANBUL)
+            end_at = start_at + timedelta(hours=rng.randint(1, 6))
+        else:
+            # Multi-day search (1-5 days).
+            start_at = datetime.combine(start_day, dt_time(rng.choice((9, 10, 11)), 0), tzinfo=ISTANBUL)
+            end_day = start_day + timedelta(days=rng.randint(1, 5))
+            end_at = datetime.combine(end_day, dt_time(rng.choice((16, 17, 18)), 0), tzinfo=ISTANBUL)
         searches.append({
             "viewer_id": rng.choice(viewers),
-            "start_date": start,
-            "end_date": start + timedelta(days=rng.randint(0, 9)),
+            "start_at": start_at,
+            "end_at": end_at,
             "category_id": rng.choice(categories) if rng.random() < 0.25 else None,
             "keyword": rng.choice(KEYWORDS) if rng.random() < 0.2 else None,
         })
@@ -66,8 +78,8 @@ def make_searches(cursor, rng, count):
 def run_query(cursor, search, row_limit):
     params = {
         "viewer_id": search["viewer_id"],
-        "start_date": search["start_date"],
-        "end_date": search["end_date"],
+        "start_at": search["start_at"],
+        "end_at": search["end_at"],
         "category_id": search["category_id"],
         "item_id": None,
         "keyword_pattern": keyword_pattern(search["keyword"]),
@@ -81,7 +93,7 @@ def run_query(cursor, search, row_limit):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="NFR-04 date-range search benchmark")
+    parser = argparse.ArgumentParser(description="NFR-04 time-range search benchmark")
     parser.add_argument("--searches", type=int, default=200)
     parser.add_argument("--seed", type=int, default=4)
     args = parser.parse_args(argv)
@@ -114,7 +126,7 @@ def main(argv=None):
             matches.append(count)
         summary(f"query, first {SEARCH_RESULT_LIMIT} rows (as the app)", limited)
         summary("query, all matching rows", full)
-        print(f"  matching items per search: median {statistics.median(matches)}, max {max(matches)}")
+        print(f"  matching windows per search: median {statistics.median(matches)}, max {max(matches)}")
 
         _, _, params = run_query(cursor, searches[0], SEARCH_RESULT_LIMIT)
         cursor.execute("EXPLAIN (ANALYZE, BUFFERS) " + _AVAILABLE_ITEMS_QUERY, params)
@@ -127,8 +139,10 @@ def main(argv=None):
         with client.session_transaction() as session:
             session["account_id"] = search["viewer_id"]
         query = {
-            "start_date": search["start_date"].isoformat(),
-            "end_date": search["end_date"].isoformat(),
+            "start_date": search["start_at"].date().isoformat(),
+            "start_time": search["start_at"].strftime("%H:%M"),
+            "end_date": search["end_at"].date().isoformat(),
+            "end_time": search["end_at"].strftime("%H:%M"),
             "category_id": search["category_id"] or "",
             "q": search["keyword"] or "",
         }

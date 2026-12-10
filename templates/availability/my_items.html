@@ -7,7 +7,7 @@
         <h1>Availability of my items</h1>
         <a href="{{ url_for('requests.index', direction='incoming') }}">Requests for my items</a>
     </div>
-    <p class="muted">Borrowers can only request an item for days inside one of its availability windows. Open an item to add, change or remove its windows.</p>
+    <p class="muted">Borrowers can only request an item for time periods inside one of its availability windows. Open an item to add, change or remove its windows.</p>
 
     {% if items %}
         <div class="table-scroll" role="region" aria-label="My items" tabindex="0">
@@ -32,7 +32,7 @@
                             <td>{{ item.category_name }}</td>
                             <td>
                                 {% if item.next_start %}
-                                    <time datetime="{{ item.next_start }}">{{ item.next_start }}</time> – <time datetime="{{ item.next_end }}">{{ item.next_end }}</time>
+                                    <time datetime="{{ item.next_start.isoformat() }}">{{ format_dt_range(item.next_start, item.next_end) }}</time>
                                 {% else %}
                                     <span class="muted">None yet</span>
                                 {% endif %}
@@ -64,6 +64,6 @@
             </nav>
         {% endif %}
     {% else %}
-        <p>You have no items yet. Once you list an item, you can set the days it is available here.</p>
+        <p>You have no items yet. Once you list an item, you can set the days and hours it is available here.</p>
     {% endif %}
 {% endblock %}

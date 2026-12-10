@@ -14,11 +14,11 @@
         </div>
         <div>
             <dt>Booked from</dt>
-            <dd><time datetime="{{ loan.start_date }}">{{ loan.start_date }}</time></dd>
+            <dd><time datetime="{{ loan.start_at.isoformat() }}">{{ loan.start_at | format_dt }}</time></dd>
         </div>
         <div>
             <dt>Due back</dt>
-            <dd><time datetime="{{ loan.end_date }}">{{ loan.end_date }}</time></dd>
+            <dd><time datetime="{{ loan.end_at.isoformat() }}">{{ loan.end_at | format_dt }}</time></dd>
         </div>
     </dl>
 
@@ -37,7 +37,7 @@
     {% if loan.is_expired %}
         <p>The pickup period has ended.</p>
     {% elif loan.status == 'awaiting_pickup' and not loan.pickup_in_window %}
-        <p>Pickup opens on {{ loan.start_date }}.</p>
+        <p>Pickup opens on {{ loan.start_at | format_dt }}.</p>
     {% endif %}
 
     {% if loan.status == 'completed' %}

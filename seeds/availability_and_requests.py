@@ -4,21 +4,18 @@ Run after account, category and item rows exist:
 
     python -m seeds.availability_and_requests [--requests 10000] [--seed 302]
 
-The script is repeatable: the random seed is fixed and every date is relative to the reference
-date (today in Europe/Istanbul unless --reference-date is given). It refuses to run when
-borrow_request or availability_period already has rows. All rows are inserted with
+The script is repeatable: the random seed is fixed and every timestamp is relative to the
+reference date (today in Europe/Istanbul unless --reference-date is given). It refuses to run
+when borrow_request or availability_period already has rows. All rows are inserted with
 parameterized raw SQL in one transaction.
 
 Requests are replayed in the order they were sent, with the same rules as the application:
-the borrower is never the owner, the dates lie inside one availability window, and a request
-is accepted only if its dates do not overlap another accepted booking of the item and the item
-has no overdue loan at decision time. Accepting a request opens its loan, so accepted requests
-also get the rows that the acceptance and the later handovers write (loan, loan_event and
-notification), with statuses and timestamps that match the request dates:
-
-    future bookings      -> awaiting_pickup (a few cancelled)
-    started bookings     -> active or return_reported, or still awaiting pickup today
-    finished bookings    -> completed (a few cancelled, expired or overdue)
+the borrower is never the owner, the time range lies inside one availability window, and a
+request is accepted only if its half-open interval [start_at, end_at) does not overlap another
+accepted booking of the item and the item has no overdue loan at decision time. Accepting a
+request opens its loan, so accepted requests also get the rows that the acceptance and the
+later handovers write (loan, loan_event and notification), with statuses and timestamps that
+match the request window.
 """
 
 import argparse
@@ -78,7 +75,7 @@ class Seeder:
 
     # ------------------------------------------------------------------ availability_period
     def make_windows(self, items):
-        """About two non-overlapping, non-touching windows per item; some items have none."""
+        """Non-overlapping TIMESTAMPTZ windows per item (multi-day + split daily hours)."""
         windows = {}
         first_day = self.today - timedelta(days=WINDOW_HORIZON_PAST)
         last_day = self.today + timedelta(days=WINDOW_HORIZON_FUTURE)
@@ -88,12 +85,24 @@ class Seeder:
             item_windows = []
             cursor = first_day + timedelta(days=self.rng.randint(0, 40))
             for _ in range(self.rng.choice((1, 2, 2, 3, 3))):
-                start = cursor
-                end = start + timedelta(days=self.rng.randint(20, 75))
-                if end > last_day:
+                start_day = cursor
+                end_day = start_day + timedelta(days=self.rng.randint(20, 75))
+                if end_day > last_day:
                     break
-                item_windows.append((start, end))
-                cursor = end + timedelta(days=self.rng.randint(3, 30))  # gap of 2+ free days
+                start_hour = self.rng.choice((8, 9, 10))
+                end_hour = self.rng.choice((17, 18, 20))
+                item_windows.append((
+                    local_dt(start_day, start_hour, 0),
+                    local_dt(end_day, end_hour, 0),
+                ))
+                cursor = end_day + timedelta(days=self.rng.randint(3, 30))
+
+            # Add two separate same-day slots on a later free day for ~25% of items.
+            if cursor + timedelta(days=2) <= last_day and self.rng.random() < 0.25:
+                slot_day = cursor
+                item_windows.append((local_dt(slot_day, 9, 0), local_dt(slot_day, 12, 0)))
+                item_windows.append((local_dt(slot_day, 14, 0), local_dt(slot_day, 17, 30)))
+
             if item_windows:
                 windows[item["item_id"]] = item_windows
         return windows
@@ -107,29 +116,59 @@ class Seeder:
         requests = []
         while len(requests) < count:
             item = self.rng.choice(requestable)
-            start_window, end_window = self.rng.choice(windows[item["item_id"]])
-            window_days = (end_window - start_window).days + 1
-            length = self.rng.randint(1, min(10, window_days))
-            start = start_window + timedelta(days=self.rng.randint(0, window_days - length))
-            end = start + timedelta(days=length - 1)
+            win_start, win_end = self.rng.choice(windows[item["item_id"]])
+            total_minutes = int((win_end - win_start).total_seconds() // 60)
+            if total_minutes < 60:
+                continue
+
+            if total_minutes <= 12 * 60:
+                # Short same-day window: pick a 1-3 hour slot aligned to 15-minute steps.
+                max_dur = min(180, total_minutes)
+                dur_mins = self.rng.choice([m for m in (60, 90, 120, 180) if m <= max_dur])
+                offset_steps = (total_minutes - dur_mins) // 15
+                start_at = win_start + timedelta(minutes=15 * self.rng.randint(0, offset_steps))
+                end_at = start_at + timedelta(minutes=dur_mins)
+            elif self.rng.random() < 0.35:
+                # Hourly same-day request inside a wider window.
+                max_day_offset = max(0, (win_end.date() - win_start.date()).days - 1)
+                day = win_start.date() + timedelta(days=self.rng.randint(0, max_day_offset))
+                start_hour = self.rng.randint(9, 15)
+                start_min = self.rng.choice((0, 15, 30, 45))
+                dur_hours = self.rng.randint(1, 4)
+                start_at = local_dt(day, start_hour, start_min)
+                end_at = start_at + timedelta(hours=dur_hours)
+                if start_at < win_start or end_at > win_end:
+                    continue
+            else:
+                # Multi-day request inside the window.
+                win_days = max(1, (win_end.date() - win_start.date()).days)
+                length_days = self.rng.randint(1, min(9, win_days))
+                day_offset = self.rng.randint(0, max(0, win_days - length_days))
+                start_day = win_start.date() + timedelta(days=day_offset)
+                end_day = start_day + timedelta(days=length_days)
+                start_at = max(win_start, local_dt(start_day, self.rng.choice((9, 10, 11)), 0))
+                end_at = min(win_end, local_dt(end_day, self.rng.choice((16, 17, 18)), 0))
+                if end_at <= start_at:
+                    continue
 
             borrower_id = self.rng.choice(borrowers)
             if borrower_id == item["owner_id"]:
                 continue
 
-            # Sent 1-21 days before the first day, never in the future.
-            created_at = local_dt(start - timedelta(days=self.rng.randint(1, 21)),
-                                  self.rng.randint(8, 22), self.rng.randint(0, 59))
+            # Sent 1-21 days before start_at, never in the future.
+            created_at = start_at - timedelta(
+                days=self.rng.randint(1, 21), minutes=self.rng.randint(0, 12 * 60)
+            )
             if created_at >= self.now:
                 created_at = self.now - timedelta(minutes=self.rng.randint(5, 7 * 24 * 60))
-                if created_at.date() >= start:
+                if created_at >= start_at:
                     continue
             requests.append({
                 "item_id": item["item_id"],
                 "owner_id": item["owner_id"],
                 "borrower_id": borrower_id,
-                "start_date": start,
-                "end_date": end,
+                "start_at": start_at,
+                "end_at": end_at,
                 "created_at": created_at,
                 "status": "pending",
                 "decided_at": None,
@@ -147,14 +186,13 @@ class Seeder:
             if roll < 0.08:
                 req["status"] = "withdrawn"
                 continue
-            # Latest possible decision: 08:00 on the first day, and not after now.
-            latest = min(local_dt(req["start_date"], 8), self.now)
+            latest = min(req["start_at"], self.now)
             decided_at = req["created_at"] + timedelta(minutes=self.rng.randint(10, 36 * 60))
             if decided_at > latest:
                 continue  # the owner has not answered (yet): stays pending
             decisions.append((decided_at, index, "reject" if roll < 0.18 else "accept"))
 
-        booked = {}  # item_id -> list of (start, end) of accepted bookings
+        booked = {}  # item_id -> list of (start_at, end_at) of accepted bookings
         for decided_at, index, decision in sorted(decisions):
             req = requests[index]
             if req["status"] != "pending":
@@ -162,20 +200,20 @@ class Seeder:
             req["decided_at"] = decided_at
             item_bookings = booked.setdefault(req["item_id"], [])
             if decision == "reject" or any(
-                s <= req["end_date"] and e >= req["start_date"] for s, e in item_bookings
+                s < req["end_at"] and e > req["start_at"] for s, e in item_bookings
             ):
                 req["status"] = "rejected"
                 continue
 
             req["status"] = "accepted"
-            item_bookings.append((req["start_date"], req["end_date"]))
+            item_bookings.append((req["start_at"], req["end_at"]))
             # The acceptance rejects the other pending requests of the item that overlap it.
             for other in by_item[req["item_id"]]:
                 competing = requests[other]
                 if (other != index and competing["status"] == "pending"
                         and competing["created_at"] < decided_at
-                        and competing["start_date"] <= req["end_date"]
-                        and competing["end_date"] >= req["start_date"]):
+                        and competing["start_at"] < req["end_at"]
+                        and competing["end_at"] > req["start_at"]):
                     competing["status"] = "rejected"
                     competing["decided_at"] = decided_at
             self.replay_loan(index, req)
@@ -184,7 +222,7 @@ class Seeder:
         """Turn some recently finished loans into overdue ones (not returned or not confirmed).
 
         Only the item's last picked-up loan qualifies, and only if no request of the item was
-        accepted after its due date: an overdue loan blocks later pickups and acceptances."""
+        accepted after its due time: an overdue loan blocks later pickups and acceptances."""
         loans_by_item = {}
         for loan in self.loans:
             loans_by_item.setdefault(requests[loan["index"]]["item_id"], []).append(loan)
@@ -192,13 +230,15 @@ class Seeder:
             picked = [l for l in item_loans if l["picked_up_at"]]
             if not picked:
                 continue
-            last = max(picked, key=lambda l: requests[l["index"]]["start_date"])
+            last = max(picked, key=lambda l: requests[l["index"]]["start_at"])
             req = requests[last["index"]]
-            overdue_from = req["end_date"] + timedelta(days=1)
             if (last["status"] != "completed"
-                    or not self.today - timedelta(days=30) <= req["end_date"] < self.today
-                    or any(requests[l["index"]]["decided_at"].date() >= overdue_from
-                           for l in item_loans)
+                    or not (self.now - timedelta(days=30) <= req["end_at"] < self.now)
+                    or any(
+                        requests[l["index"]]["decided_at"] > req["end_at"]
+                        or (l["picked_up_at"] and l["picked_up_at"] > req["end_at"])
+                        for l in item_loans if l is not last
+                    )
                     or self.rng.random() >= share):
                 continue
 
@@ -209,14 +249,17 @@ class Seeder:
                                   if not (n[1] == index and n[2] in ("return_reported", "returned"))]
             last.update(status="active", return_reported_at=None, completed_at=None)
             if self.rng.random() < 0.3:
-                # The borrower reported the return but the owner has not confirmed it.
-                reported_at = max(local_dt(req["end_date"], 16), last["picked_up_at"] + timedelta(hours=1))
-                self.transition(last, index, req["borrower_id"], req["owner_id"],
-                                "return_reported", "return_reported", reported_at)
+                reported_at = min(
+                    self.now - timedelta(minutes=5),
+                    max(req["end_at"] - timedelta(minutes=15), last["picked_up_at"] + timedelta(minutes=15)),
+                )
+                if reported_at >= last["picked_up_at"]:
+                    self.transition(last, index, req["borrower_id"], req["owner_id"],
+                                    "return_reported", "return_reported", reported_at)
 
     # ------------------------------------------------------------------ loan replay
     def replay_loan(self, index, req):
-        """Add the loan with its events and notifications, following the request dates."""
+        """Add the loan with its events and notifications, following the request time range."""
         owner, borrower = req["owner_id"], req["borrower_id"]
         accepted_at = req["decided_at"]
         loan = {"index": index, "status": "awaiting_pickup", "picked_up_at": None,
@@ -226,42 +269,44 @@ class Seeder:
         self.notify(borrower, index, "accepted", accepted_at)
 
         roll = self.rng.random()
-        start, end = req["start_date"], req["end_date"]
+        start_at, end_at = req["start_at"], req["end_at"]
         if roll < 0.06:
-            # Cancelled by either participant before pickup.
-            latest = min(local_dt(start, 9), self.now)
+            latest = min(start_at, self.now)
             if latest > accepted_at:
                 actor = self.rng.choice((owner, borrower))
                 cancelled_at = accepted_at + (latest - accepted_at) * self.rng.random()
                 self.transition(loan, index, actor, owner if actor == borrower else borrower,
                                 "cancelled", "cancelled", cancelled_at)
             return
-        if start > self.today:
+        if start_at > self.now:
             return  # booked for the future: awaiting pickup
 
-        picked_up_at = max(local_dt(start, self.rng.randint(9, 17), self.rng.randint(0, 59)),
-                           accepted_at + timedelta(minutes=30))
-        if roll < 0.08 and end < self.today:
+        window_span = end_at - start_at
+        pickup_delay = min(timedelta(minutes=self.rng.randint(5, 90)), window_span / 3)
+        picked_up_at = max(start_at + pickup_delay, accepted_at + timedelta(minutes=5))
+        if roll < 0.08 and end_at <= self.now:
             return  # never picked up: shown as expired
-        if picked_up_at.date() > end or picked_up_at >= self.now:
+        if picked_up_at >= end_at or picked_up_at >= self.now:
             return  # pickup not done yet
         self.transition(loan, index, owner, borrower, "active", "pickup", picked_up_at)
 
-        if end >= self.today:
-            # Still out on loan; the borrower may already have reported the return.
+        if end_at >= self.now:
             if self.rng.random() < 0.25:
                 reported_at = picked_up_at + (self.now - picked_up_at) * self.rng.random()
                 self.transition(loan, index, borrower, owner, "return_reported",
                                 "return_reported", reported_at)
             return
 
-        # Finished: returned on or before the due day and confirmed the same day.
-        return_day = end - timedelta(days=self.rng.randint(0, min(2, (end - start).days)))
-        reported_at = max(local_dt(return_day, self.rng.randint(10, 17), self.rng.randint(0, 59)),
-                          picked_up_at + timedelta(hours=1))
-        completed_at = reported_at + timedelta(minutes=self.rng.randint(10, 240))
+        # Finished: returned before or around due time and confirmed shortly after.
+        remaining = max(timedelta(minutes=10), end_at - picked_up_at)
+        reported_at = picked_up_at + remaining * self.rng.uniform(0.5, 0.95)
+        completed_at = min(
+            self.now - timedelta(minutes=1),
+            reported_at + timedelta(minutes=self.rng.randint(5, 120)),
+        )
+        if completed_at < reported_at:
+            completed_at = reported_at
         if self.rng.random() < 0.2:
-            # The owner confirmed directly from active (return_reported_at = completed_at).
             self.transition(loan, index, owner, borrower, "completed", "returned", completed_at)
         else:
             self.transition(loan, index, borrower, owner, "return_reported", "return_reported",
@@ -296,7 +341,7 @@ class Seeder:
         with self.connection.cursor() as cursor:
             cursor.executemany(
                 """
-                INSERT INTO public.availability_period (item_id, start_date, end_date)
+                INSERT INTO public.availability_period (item_id, start_at, end_at)
                 VALUES (%s, %s, %s)
                 """,
                 [(item_id, s, e) for item_id, item_windows in windows.items() for s, e in item_windows],
@@ -305,11 +350,11 @@ class Seeder:
             cursor.executemany(
                 """
                 INSERT INTO public.borrow_request
-                    (item_id, borrower_id, start_date, end_date, status, created_at, decided_at)
+                    (item_id, borrower_id, start_at, end_at, status, created_at, decided_at)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING request_id
                 """,
-                [(r["item_id"], r["borrower_id"], r["start_date"], r["end_date"], r["status"],
+                [(r["item_id"], r["borrower_id"], r["start_at"], r["end_at"], r["status"],
                   r["created_at"], r["decided_at"]) for r in requests],
                 returning=True,
             )
@@ -379,7 +424,7 @@ _VALIDATION_QUERIES = {
         WHERE NOT EXISTS (
             SELECT 1 FROM public.availability_period AS ap
             WHERE ap.item_id = br.item_id
-                AND ap.start_date <= br.start_date AND ap.end_date >= br.end_date
+                AND ap.start_at <= br.start_at AND ap.end_at >= br.end_at
         )
     """,
     "overlapping accepted bookings of one item": """
@@ -387,7 +432,7 @@ _VALIDATION_QUERIES = {
         JOIN public.borrow_request AS b
             ON b.item_id = a.item_id AND b.request_id > a.request_id
         WHERE a.status = 'accepted' AND b.status = 'accepted'
-            AND a.start_date <= b.end_date AND a.end_date >= b.start_date
+            AND a.start_at < b.end_at AND a.end_at > b.start_at
     """,
     # Sent before the acceptance, so the acceptance should have rejected it.
     "pending requests left behind by an overlapping acceptance": """
@@ -395,7 +440,7 @@ _VALIDATION_QUERIES = {
         JOIN public.borrow_request AS a
             ON a.item_id = p.item_id AND a.status = 'accepted'
         WHERE p.status = 'pending' AND p.created_at < a.decided_at
-            AND a.start_date <= p.end_date AND a.end_date >= p.start_date
+            AND a.start_at < p.end_at AND a.end_at > p.start_at
     """,
     "overdue items with a later pickup or acceptance": """
         SELECT COUNT(*) FROM public.loan AS overdue
@@ -404,9 +449,8 @@ _VALIDATION_QUERIES = {
             AND later.request_id <> o.request_id AND later.status = 'accepted'
         JOIN public.loan AS l ON l.request_id = later.request_id
         WHERE overdue.status IN ('active', 'return_reported')
-            AND o.end_date < (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
-            AND ((later.decided_at AT TIME ZONE 'Europe/Istanbul')::date > o.end_date
-                 OR (l.picked_up_at AT TIME ZONE 'Europe/Istanbul')::date > o.end_date)
+            AND o.end_at < statement_timestamp()
+            AND (later.decided_at > o.end_at OR l.picked_up_at > o.end_at)
     """,
     "loans without a first event": """
         SELECT COUNT(*) FROM public.loan AS l
