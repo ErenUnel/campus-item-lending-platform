@@ -15,7 +15,8 @@
 -- such as [09:00, 12:00) and [12:00, 15:00), are joined by range_agg into one continuous
 -- window, because a request may span them (the same rule as sending and accepting a request).
 -- Each continuous window is one result row; windows separated by a gap are listed separately:
---   * window_start_at..window_end_at is the continuous window,
+--   * window_start_at..window_end_at spans the joined matching windows (a touching window
+--     that does not overlap [start_at, end_at) is not part of it),
 --   * slot_start_at..slot_end_at is the requestable part inside [start_at, end_at),
 --   * is_full_match is TRUE when the window covers the entire searched range.
 WITH free_window AS (
