@@ -79,15 +79,24 @@ class BorrowRequestRepository:
         )
 
     def window_covers(self, item_id, start_at, end_at):
+        """Whether the item's windows cover all of [start_at, end_at). Touching windows such as
+        [09:00, 12:00) and [12:00, 15:00) are separate rows, but range_agg joins them into one
+        continuous range, so a request may span both. Windows never overlap (exclusion
+        constraint), so the union has no double counting."""
         return self._fetchone(
             """
-            SELECT EXISTS (
-                SELECT 1
-                FROM public.availability_period
-                WHERE item_id = %s AND start_at <= %s AND end_at >= %s
+            SELECT COALESCE(
+                tstzrange(%(start_at)s::timestamptz, %(end_at)s::timestamptz, '[)') <@ (
+                    SELECT range_agg(tstzrange(ap.start_at, ap.end_at, '[)'))
+                    FROM public.availability_period AS ap
+                    WHERE ap.item_id = %(item_id)s
+                        AND ap.start_at < %(end_at)s
+                        AND ap.end_at > %(start_at)s
+                ),
+                FALSE
             ) AS covered
             """,
-            (item_id, start_at, end_at),
+            {"item_id": item_id, "start_at": start_at, "end_at": end_at},
         )["covered"]
 
     def has_overlapping_pending_request(self, item_id, borrower_id, start_at, end_at):
@@ -179,12 +188,16 @@ class BorrowRequestRepository:
                    br.status, i.owner_id, i.is_listed,
                    owner.is_active AS owner_active,
                    borrower.is_active AS borrower_active,
-                   EXISTS (
-                       SELECT 1
-                       FROM public.availability_period AS ap
-                       WHERE ap.item_id = br.item_id
-                           AND ap.start_at <= br.start_at
-                           AND ap.end_at >= br.end_at
+                   -- Same rule as window_covers: touching windows count as one range.
+                   COALESCE(
+                       tstzrange(br.start_at, br.end_at, '[)') <@ (
+                           SELECT range_agg(tstzrange(ap.start_at, ap.end_at, '[)'))
+                           FROM public.availability_period AS ap
+                           WHERE ap.item_id = br.item_id
+                               AND ap.start_at < br.end_at
+                               AND ap.end_at > br.start_at
+                       ),
+                       FALSE
                    ) AS is_covered,
                    statement_timestamp() AS now
             FROM public.borrow_request AS br

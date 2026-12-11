@@ -11,9 +11,10 @@
     </p>
     <h1>Availability · {{ item.title }}</h1>
     <p class="muted">
-        Borrowers can request this item for any time range that fits inside one availability window.
+        Borrowers can request this item for any time range that your windows cover.
         You can add multiple separate time slots on the same day or multi-day windows.
-        Touching windows (such as 09:00–12:00 and 12:00–15:00) stay separate and never overlap.
+        Windows never overlap. Touching windows (such as 09:00–12:00 and 12:00–15:00) are listed
+        separately here, but together they count as one continuous period, so a request can span both.
     </p>
     {% if not item.is_listed %}
         <p class="notice">This item is unlisted, so it does not appear in search results.</p>
@@ -97,7 +98,7 @@
 
     <h2>Accepted bookings</h2>
     {% if bookings %}
-        <p class="muted">Every window change must keep each of these bookings inside one window.</p>
+        <p class="muted">Every window change must keep each of these bookings covered by a window or by touching windows.</p>
         <ul class="timeline">
             {% for booking in bookings %}
                 <li>
