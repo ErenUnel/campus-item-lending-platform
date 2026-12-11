@@ -68,6 +68,8 @@ SELECT
     i.title,
     i.condition,
     i.pickup_location,
+    i.hourly_price,
+    i.daily_price,
     c.category_id,
     c.name AS category_name,
     owner.account_id AS owner_id,
@@ -78,6 +80,12 @@ SELECT
     LEAST(upper(cw.span), %(end_at)s::timestamptz) AS slot_end_at,
     (lower(cw.span) <= %(start_at)s::timestamptz
      AND upper(cw.span) >= %(end_at)s::timestamptz) AS is_full_match,
+    -- Price of the free slot shown in the row (NULL for a free listing).
+    public.rental_price(
+        i.hourly_price, i.daily_price,
+        GREATEST(lower(cw.span), %(start_at)s::timestamptz),
+        LEAST(upper(cw.span), %(end_at)s::timestamptz)
+    ) AS slot_price,
     COUNT(*) OVER () AS match_count
 FROM continuous_window AS cw
 JOIN public.item AS i ON i.item_id = cw.item_id

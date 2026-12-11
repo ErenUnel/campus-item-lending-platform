@@ -2,7 +2,10 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from psycopg.errors import DeadlockDetected, LockNotAvailable
 
 from csrf import validate_csrf_token
-from services.catalog import CONDITIONS, ITEM_FIELDS, MAX_ID, CatalogError, InvalidItem
+from services.catalog import (
+    CONDITIONS, ITEM_FIELDS, MAX_ID, PRICE_EXAMPLES, PRICE_FILTERS, SORT_OPTIONS,
+    CatalogError, InvalidItem, rental_price,
+)
 
 
 _ID = f"int(min=1,max={MAX_ID})"
@@ -22,6 +25,26 @@ def create_catalog_blueprint(service, account_id_reader):
         if request.method == "POST":
             validate_csrf_token()
 
+    # Used by every template that shows a price (listings, requests, loans).
+    @blueprint.app_template_filter("format_price")
+    def format_price(amount, per_hour=False):
+        if amount is None:
+            return "Free"
+        return f"₺{amount:,.2f}" + ("/hour" if per_hour else "")
+
+    @blueprint.app_template_global("price_rates")
+    def price_rates(hourly_price, daily_price=None):
+        """Hourly and daily rate of a listing, e.g. ₺15.00/hour · ₺120.00/day, or Free."""
+        if hourly_price is None:
+            return "Free"
+        daily = daily_price if daily_price is not None else hourly_price * 24
+        return f"₺{hourly_price:,.2f}/hour · ₺{daily:,.2f}/day"
+
+    @blueprint.app_template_global("price_examples")
+    def price_examples(hourly_price, daily_price=None):
+        return [(label, rental_price(hourly_price, daily_price, hours))
+                for label, hours in PRICE_EXAMPLES]
+
     @blueprint.after_request
     def private_response(response):
         response.cache_control.no_store = True
@@ -40,7 +63,7 @@ def create_catalog_blueprint(service, account_id_reader):
 
     @blueprint.get("/categories")
     def categories():
-        categories = service.category_list(g.catalog_actor_id)
+        categories = service.category_overview(g.catalog_actor_id)
         return render_template("catalog/categories.html", categories=categories)
 
     def render_items(*, own=False):
@@ -49,12 +72,19 @@ def create_catalog_blueprint(service, account_id_reader):
             abort(400, description="Invalid page number.")
         category = request.args.get("category", "") if not own else ""
         keyword = request.args.get("q", "") if not own else ""
-        items, has_next, categories, role = service.browse(
-            g.catalog_actor_id, category, keyword, page, own=own
+        condition = request.args.get("condition", "") if not own else ""
+        sort = request.args.get("sort", "") if not own else ""
+        price = request.args.get("price", "") if not own else ""
+        max_price = request.args.get("max_price", "") if not own else ""
+        items, has_next, total, categories, role = service.browse(
+            g.catalog_actor_id, category, keyword, page, condition=condition, sort=sort,
+            price=price, max_price=max_price, own=own,
         )
         return render_template(
             "catalog/items.html", items=items, categories=categories, role=role,
-            page=page, has_next=has_next, own=own, category=category, keyword=keyword,
+            page=page, has_next=has_next, total=total, own=own, category=category, keyword=keyword,
+            condition=condition, sort=sort, conditions=CONDITIONS, sort_options=SORT_OPTIONS,
+            price=price, max_price=max_price, price_filters=PRICE_FILTERS,
         )
 
     @blueprint.get("/items")

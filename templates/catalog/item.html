@@ -5,11 +5,32 @@
 <h1 class="review-comment">{{ item.title }}</h1>
 {% if not visible %}<p class="notice">{{ hidden_reason(item) }}</p>{% endif %}
 <dl class="loan-summary review-comment">
+    {% if not owner %}
+    <div><dt>Owner</dt><dd>
+        {% if catalog_has_endpoint('reviews.profile_ratings') %}
+            <a href="{{ url_for('reviews.profile_ratings', account_id=item.owner_id) }}">{{ item.owner_name }}</a>
+        {% else %}{{ item.owner_name }}{% endif %}
+    </dd></div>
+    {% endif %}
     <div><dt>Category</dt><dd>{{ item.category_name }}</dd></div>
     <div><dt>Condition</dt><dd>{{ item.condition|capitalize }}</dd></div>
     <div><dt>Pickup location</dt><dd>{{ item.pickup_location }}</dd></div>
 </dl>
 <p class="review-comment">{{ item.description }}</p>
+<section class="card price-card" aria-labelledby="price-heading">
+    <h2 id="price-heading">Price</h2>
+    {% if item.hourly_price is none %}
+        <p class="price-rates">Free to borrow</p>
+    {% else %}
+        <p class="price-rates">{{ price_rates(item.hourly_price, item.daily_price) }}</p>
+        <ul class="price-examples">
+            {% for label, amount in price_examples(item.hourly_price, item.daily_price) %}
+            <li><span class="muted">{{ label }}</span> {{ amount | format_price }}</li>
+            {% endfor %}
+        </ul>
+        <p class="muted">The total for your time period is shown before you send a request. Payment is settled with the owner at pickup.</p>
+    {% endif %}
+</section>
 <div class="loan-actions">
     {% if owner and not admin %}
         <a href="{{ url_for('catalog.edit_item', item_id=item.item_id) }}">Edit listing</a>

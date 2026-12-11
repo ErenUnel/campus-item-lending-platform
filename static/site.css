@@ -196,3 +196,8 @@ button.link-button {
 @media (max-width: 480px) {
     .datetime-pair { grid-template-columns: 1fr; }
 }
+
+/* Listing price (catalog) */
+.price-card .price-rates { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.5rem; }
+.price-examples { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.price-examples .muted { margin-right: 0.25rem; }

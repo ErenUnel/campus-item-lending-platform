@@ -23,6 +23,19 @@ CATEGORIES = {
 }
 INACTIVE_CATEGORY = "Board games"
 PICKUP_LOCATIONS = ("Central Library entrance", "Faculty lobby", "Student Center")
+# Two in five items are paid. The price follows from the item's position, not from rng, so the
+# titles and conditions of a given --seed stay the same as before prices existed.
+HOURLY_PRICES = (2, 3, 5, 8, 10, 15)
+
+
+def price_of(index):
+    """(hourly price, daily price or None) for the index-th item; (None, None) when free."""
+    if index % 5 not in (1, 2):
+        return None, None
+    hourly = HOURLY_PRICES[index % len(HOURLY_PRICES)]
+    return hourly, (hourly * 8 if index % 2 else None)
+
+
 CONDITIONS = {
     "new": "Unused and complete.",
     "good": "Fully functional with light signs of use.",
@@ -74,12 +87,14 @@ def seed_catalog(connection, item_count, rng):
                 condition,
                 rng.choice(PICKUP_LOCATIONS),
                 active and index % 10 != 0,
+                *price_of(index),
             ))
         cursor.executemany(
             """
             INSERT INTO public.item
-                (owner_id, category_id, title, description, condition, pickup_location, is_listed)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                (owner_id, category_id, title, description, condition, pickup_location, is_listed,
+                 hourly_price, daily_price)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             items,
         )

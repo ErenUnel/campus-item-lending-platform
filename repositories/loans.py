@@ -17,7 +17,7 @@ class LoanRepository:
             """
             SELECT l.loan_id, l.status, l.picked_up_at, l.return_reported_at,
                    l.completed_at, br.item_id, i.title AS item_title,
-                   i.owner_id, br.borrower_id, br.start_at, br.end_at,
+                   i.owner_id, br.borrower_id, br.start_at, br.end_at, br.total_price,
                    (l.status = 'awaiting_pickup' AND
                     br.end_at <= statement_timestamp()
                    ) AS is_expired,
