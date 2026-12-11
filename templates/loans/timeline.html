@@ -20,6 +20,10 @@
             <dt>Due back</dt>
             <dd><time datetime="{{ loan.end_at.isoformat() }}">{{ loan.end_at | format_dt }}</time></dd>
         </div>
+        <div>
+            <dt>Price</dt>
+            <dd>{{ loan.total_price | format_price }}{% if loan.total_price is not none %} <span class="muted">(settled at pickup)</span>{% endif %}</dd>
+        </div>
     </dl>
 
     <section class="card contact-card" aria-labelledby="contact-heading">

@@ -1,4 +1,6 @@
+import re
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 
@@ -13,7 +15,11 @@ SORT_OPTIONS = {
     "oldest": "Oldest first",
     "title": "Title (A–Z)",
     "condition": "Best condition first",
+    "popular": "Most requested",
 }
+MAX_HOURLY_PRICE = Decimal("10000")
+_PRICE = re.compile(r"^[0-9]{1,6}([.,][0-9]{1,2})?$")
+PRICE_FILTERS = {"": "Any price", "free": "Free only", "paid": "Paid only"}
 
 
 class CatalogError(Exception):
@@ -33,6 +39,40 @@ def parse_id(value):
         if 1 <= number <= MAX_ID:
             return number
     raise CatalogError(400, "Choose a valid category.")
+
+
+# Example rental periods shown on a listing, in hours.
+PRICE_EXAMPLES = (("2 hours", 2), ("1 day", 24), ("3 days", 72), ("1 week", 168))
+
+
+def rental_price(hourly_price, daily_price, hours):
+    """Same rule as public.rental_price() in the database, used to show example prices.
+
+    Full days cost the daily price; the remaining hours cost the hourly price but never more
+    than one day. Without a daily price a day costs 24 hours. None means free."""
+    if hourly_price is None:
+        return None
+    daily = daily_price if daily_price is not None else hourly_price * 24
+    days, rest = divmod(Decimal(hours), 24)
+    # ROUND_HALF_UP matches PostgreSQL round() on NUMERIC.
+    return (days * daily + min(rest * hourly_price, daily)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+
+
+def parse_price(value, maximum):
+    """Return a price as a Decimal, None when it is empty or 0, or raise ValueError.
+
+    Accepts up to 6 digits and 2 decimals with a dot or a comma (e.g. 12,50)."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    if not _PRICE.match(value):
+        raise ValueError
+    price = Decimal(value.replace(",", "."))
+    if price == 0:
+        return None
+    if price > maximum:
+        raise ValueError
+    return price
 
 
 def clean_text(value, length):
@@ -72,7 +112,8 @@ class CatalogService:
             self._actor(repo, account_id)
             return repo.categories_with_counts()
 
-    def browse(self, account_id, category, keyword, page, *, condition="", sort="", own=False):
+    def browse(self, account_id, category, keyword, page, *, condition="", sort="", price="",
+               max_price="", own=False):
         category_id = parse_id(category) if category else None
         if len(keyword) > 120 or "\x00" in keyword:
             raise CatalogError(400, "Enter a keyword of at most 120 characters.")
@@ -81,6 +122,13 @@ class CatalogService:
         sort = sort or next(iter(SORT_OPTIONS))
         if sort not in SORT_OPTIONS:
             raise CatalogError(400, "Choose a valid sort order.")
+        if price not in PRICE_FILTERS:
+            raise CatalogError(400, "Choose a valid price filter.")
+        try:
+            max_hourly = parse_price(max_price, MAX_HOURLY_PRICE)
+        except ValueError as error:
+            raise CatalogError(400, "Enter a valid maximum price per hour.") from error
+        price_filter = {"price": price or None, "max_hourly": max_hourly}
         offset = (page - 1) * PAGE_SIZE
         with self.transaction() as repo:
             actor = self._actor(repo, account_id)
@@ -88,7 +136,8 @@ class CatalogService:
                 items = repo.my_items(account_id, PAGE_SIZE + 1, offset)
             else:
                 items = repo.browse(
-                    category_id, keyword.strip(), condition or None, sort, PAGE_SIZE + 1, offset
+                    category_id, keyword.strip(), condition or None, sort, PAGE_SIZE + 1, offset,
+                    **price_filter,
                 )
             total = items[0]["total_count"] if items and not own else None
             return (
@@ -132,6 +181,29 @@ class CatalogService:
             if condition not in CONDITIONS:
                 errors["condition"] = "Choose a condition."
             fields["condition"] = condition
+
+            fields["hourly_price"] = fields["daily_price"] = None
+            try:
+                fields["hourly_price"] = parse_price(form.get("hourly_price"), MAX_HOURLY_PRICE)
+            except ValueError:
+                errors["hourly_price"] = (
+                    f"Enter a price between 0.01 and {MAX_HOURLY_PRICE:,.0f} per hour, "
+                    "or leave it empty for a free listing."
+                )
+            hourly = fields["hourly_price"]
+            try:
+                daily = parse_price(form.get("daily_price"), MAX_HOURLY_PRICE * 24)
+                if daily is not None and "hourly_price" not in errors:
+                    if hourly is None:
+                        errors["daily_price"] = "Set a price per hour before a daily price."
+                    elif daily > hourly * 24:
+                        errors["daily_price"] = (
+                            f"A day can cost at most 24 hours: ₺{hourly * 24:,.2f}. "
+                            "Leave it empty to charge 24 hours."
+                        )
+                fields["daily_price"] = daily
+            except ValueError:
+                errors["daily_price"] = "Enter a valid daily price, or leave it empty."
 
             try:
                 category_id = parse_id(form.get("category_id", ""))

@@ -17,6 +17,20 @@
     <div><dt>Pickup location</dt><dd>{{ item.pickup_location }}</dd></div>
 </dl>
 <p class="review-comment">{{ item.description }}</p>
+<section class="card price-card" aria-labelledby="price-heading">
+    <h2 id="price-heading">Price</h2>
+    {% if item.hourly_price is none %}
+        <p class="price-rates">Free to borrow</p>
+    {% else %}
+        <p class="price-rates">{{ price_rates(item.hourly_price, item.daily_price) }}</p>
+        <ul class="price-examples">
+            {% for label, amount in price_examples(item.hourly_price, item.daily_price) %}
+            <li><span class="muted">{{ label }}</span> {{ amount | format_price }}</li>
+            {% endfor %}
+        </ul>
+        <p class="muted">The total for your time period is shown before you send a request. Payment is settled with the owner at pickup.</p>
+    {% endif %}
+</section>
 <div class="loan-actions">
     {% if owner and not admin %}
         <a href="{{ url_for('catalog.edit_item', item_id=item.item_id) }}">Edit listing</a>

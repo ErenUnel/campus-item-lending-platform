@@ -130,7 +130,7 @@ class BorrowRequestRepository:
             SELECT br.request_id, br.item_id, i.title AS item_title,
                    owner.account_id AS other_party_id, owner.full_name AS other_party_name,
                    br.start_at, br.end_at, br.status, br.created_at, br.decided_at,
-                   l.loan_id,
+                   br.total_price, l.loan_id,
                    (br.status = 'pending'
                     AND br.end_at <= statement_timestamp()
                    ) AS is_expired,
@@ -155,7 +155,7 @@ class BorrowRequestRepository:
                    borrower.account_id AS other_party_id,
                    borrower.full_name AS other_party_name,
                    br.start_at, br.end_at, br.status, br.created_at, br.decided_at,
-                   l.loan_id,
+                   br.total_price, l.loan_id,
                    (br.status = 'pending'
                     AND br.end_at <= statement_timestamp()
                    ) AS is_expired,

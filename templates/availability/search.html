@@ -71,6 +71,7 @@
                             <th scope="col">Owner</th>
                             <th scope="col">Available slot</th>
                             <th scope="col">Pickup location</th>
+                            <th scope="col">Price</th>
                             <th scope="col"><span class="visually-hidden">Request</span></th>
                         </tr>
                     </thead>
@@ -95,6 +96,10 @@
                                     {% endif %}
                                 </td>
                                 <td>{{ item.pickup_location }}</td>
+                                <td>
+                                    {{ item.slot_price | format_price }}
+                                    {% if item.hourly_price is not none %}<span class="muted event-time">{{ price_rates(item.hourly_price, item.daily_price) }}</span>{% endif %}
+                                </td>
                                 <td>
                                     <form method="post" action="{{ url_for('requests.submit') }}">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

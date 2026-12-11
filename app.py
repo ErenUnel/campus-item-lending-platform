@@ -53,6 +53,9 @@ def create_app(
         DATABASE_URL=os.getenv("DATABASE_URL"),
         SECRET_KEY=os.getenv("SECRET_KEY"),
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_HTTPONLY=True,
+        # NFR-02: no form needs more than this; larger bodies are refused with 413.
+        MAX_CONTENT_LENGTH=64 * 1024,
         # Registration codes (services/mailer.py); without SMTP_HOST they are printed instead.
         SMTP_HOST=os.getenv("SMTP_HOST"),
         SMTP_PORT=os.getenv("SMTP_PORT"),
@@ -64,6 +67,20 @@ def create_app(
     if config is not None:
         app.config.update(config)
     app.add_template_global(csrf_token)
+
+    # NFR-02: browser-side protection on every response. The pages use no inline scripts or
+    # styles and load nothing from other sites, so the policy only allows this origin.
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
     app.add_template_filter(format_dt, "format_dt")
     app.add_template_global(format_dt_range, "format_dt_range")
     app.add_template_filter(format_overdue_minutes, "format_overdue_minutes")

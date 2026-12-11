@@ -72,7 +72,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 | Owner | Python module names | Query file | Migration file |
 |---|---|---|---|
 | Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
-| Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql` |
+| Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql`, `20261211100000_add_hourly_price.sql` |
 | İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
 | Muhammed Ahmet Sadi Kerimi (in the repo) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `20261201190000_create_review_and_notification.sql` |
@@ -82,7 +82,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 |---|---|---|---|
 | Cemşah Aksünger (Team Leader) | 150230067 | Loans, returns, consistency | loan, loan_event |
 | Eren Ünel | 150230083 | Accounts, authentication | account, contact_preference |
-| Mert Alma | 150230041 | Catalog, categories | category, item |
+| Mert Alma | 150230041 | Catalog, categories, prices | category, item |
 | İsmail Köylü | 150230306 | Availability, requests | availability_period, borrow_request |
 | Muhammed Ahmet Sadi Kerimi | 150230319 | Reviews, notifications | review, notification |
 
@@ -153,29 +153,56 @@ For other features:
 
 ### Mert Alma — Catalog and Categories — Implemented
 
-Owns `category` and `item`, FR-03 and FR-04, and server-side input validation and protection (NFR-02).
+Owns `category` and `item`, FR-03 and FR-04, paid rentals (the price columns of
+`item` and `borrow_request`), and server-side input validation and protection (NFR-02).
 
 | Method and route | Operation |
 |---|---|
-| `GET /categories`, `GET /items?category=<category_id>&q=<keyword>&page=<page>`, `GET /items/<item_id>` | Browse active categories, filter listed items by category or keyword, and open a listing. All search parameters are optional. |
+| `GET /categories` | Active categories with the number of listings students can see in each (0 included). |
+| `GET /items?q=…&category=…&condition=…&price=…&max_price=…&sort=…&page=…` | Browse listed items. All parameters are optional: keyword, category, condition (`new`, `good`, `fair`, `worn`), price (`free`, `paid`), maximum price per hour, and sort (`newest`, `oldest`, `title`, `condition`, `popular` = most requested). The page shows how many listings match and a *Clear filters* link. Invalid values return 400. |
+| `GET /items/<item_id>` | A listing with its owner (linked to the owner's ratings) and its hourly and daily price with example totals. |
 | `GET /items/mine`, `GET /items/new`, `GET /items/<item_id>/edit` | View your listings and open the create or edit form. |
-| `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/unlist`, `POST /items/<item_id>/delete` | Create, edit, unlist, or remove an owned listing. Removing a listing with request history unlists it. |
+| `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/unlist`, `POST /items/<item_id>/delete` | Create, edit, unlist, or remove an owned listing. Removing a listing with request history unlists it. The form takes an optional price per hour and per day. |
 | `POST /items/<item_id>/list` | The owner can publish an unlisted item again if its category is active and an administrator hasn't removed it. |
 | `GET /admin/categories`, `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Manage categories. Category deletion requires that no items reference it. |
 | `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator and prevent its owner from publishing it again. |
 | `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show visible item counts, requests, accepted requests and the acceptance rate by category (Q-02). Open the route without dates to display the report form. |
 
+**Paid rentals.** `20261211100000_add_hourly_price.sql` adds `item.hourly_price`,
+`item.daily_price` (optional, at most 24 hours) and `borrow_request.total_price`. A listing
+without a price is free. The total is *full days × daily price + remaining hours × hourly price*,
+where the remaining hours never cost more than one day; without a daily price a day costs
+24 hours. The function `public.rental_price()` holds this rule, and a trigger sets
+`total_price` when a request is inserted, ignoring any value the application sends, so a later
+price change does not affect existing requests and the stored price cannot be updated. Q-03
+returns the price of each free slot, and the request list and loan page show the stored total.
+Payment itself is out of scope: it is settled at pickup.
+
+**Input security (NFR-02).** Every blueprint validates the session-bound CSRF token on POST
+(`csrf.py`) and every form includes it. All SQL uses psycopg parameters; values that select SQL
+text, such as the browse sort order, are looked up in fixed mappings. Jinja autoescaping is on
+and no template marks text as safe. Forms are validated on the server and invalid submissions
+change nothing. `app.py` sends `Content-Security-Policy` (this origin only, no framing),
+`X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` on every response, marks the
+session cookie `HttpOnly`, and refuses request bodies over 64 KiB with 413.
+
 To populate a demo database, apply the account and catalog migrations, create or seed at
 least two active student accounts, and set `DATABASE_URL` to the demo database. Run
-`python -m seeds.catalog` for 12 categories and 1,000 items. Use `--items` for a smaller
-sample or `--seed` for different repeatable data. The script requires empty catalog tables.
-After applying the remaining migrations, run `python -m seeds.availability_and_requests`
-once the availability feature is integrated. It attaches windows and requests to the sample items.
+`python -m seeds.catalog` for 12 categories and 1,000 items (two in five with a price). Use
+`--items` for a smaller sample or `--seed` for different repeatable data. The script requires
+empty catalog tables. After applying the remaining migrations, run
+`python -m seeds.availability_and_requests`. It attaches windows and requests to the sample items.
 
 For the demonstration, use `python -m seeds.demo_data` instead. Apply all migrations to an empty
-database and set `DATABASE_URL` and `DEMO_PASSWORD` first. It adds five accounts (one administrator),
-8 categories and 11 items with an inactive category, competing requests, an overdue loan and reviews.
-The script's docstring lists the scenarios.
+database and set `DATABASE_URL` and `DEMO_PASSWORD` first. It adds five accounts (one
+administrator), 9 categories and 16 items with an inactive and an empty category, paid and free
+listings, hourly and whole-day requests, competing requests, an overdue loan and reviews. The
+script's docstring lists the scenarios.
+
+Tests: `tests/test_catalog.py` (set `DATABASE_URL`; every test rolls back its changes) covers
+categories, browse filters and sorting, prices and the price trigger, and the NFR-02
+checks (invalid filters, SQL text in parameters, escaped script tags, missing CSRF tokens,
+security headers and the request size limit).
 
 ### İsmail Köylü — Availability and Requests — Implemented
 

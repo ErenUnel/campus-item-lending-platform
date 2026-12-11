@@ -20,7 +20,13 @@ Scenarios (the script prints the accounts to sign in with):
     pickup today          The tennis racket can be handed over today.
     return to confirm     The camera tripod was reported as returned.
     reviews               One completed loan has both reviews, another has none yet.
-    category demand       Study Supplies has a listing but no requests (Q-02).
+    category demand       Book stand in Study Supplies has no requests (Q-02).
+    empty category        Musical Instruments is active and has 0 listings.
+    paid rentals          Some listings have an hourly and a daily price, others are free. Each
+                          request stores its total (e.g. the tripod: 7 days x ₺60 = ₺420).
+    hourly requests       A 2-hour exam slot for the graphing calculator, a 4-hour projector
+                          booking for a club event and two more requests within one day.
+    most requested        The graphing calculator has the most requests (sort: Most requested).
 """
 
 import os
@@ -56,6 +62,7 @@ CATEGORIES = (
     "Photography",
     "Sports Equipment",
     "Study Supplies",
+    "Musical Instruments",  # active, but nobody lists anything in it
     INACTIVE_CATEGORY,
 )
 
@@ -94,6 +101,34 @@ ITEMS = {
     "chess": ("ceren", INACTIVE_CATEGORY, "Chess set",
               "Wooden chess set with a folding board.",
               "good", "Student Center", True),
+    "arduino": ("deniz", "Lab Equipment", "Arduino starter kit",
+                "Arduino Uno with a breadboard, jumper wires and a box of sensors.",
+                "new", "Faculty lobby", True),
+    "projector": ("ada", "Computer Accessories", "Mini projector",
+                  "Portable HD projector with an HDMI cable. Good for club events.",
+                  "good", "Student Center", True),
+    "bicycle": ("baris", "Sports Equipment", "City bicycle",
+                "Seven-speed city bicycle with a lock and a helmet.",
+                "good", "Central Library entrance", True),
+    "lab_coat": ("ceren", "Lab Equipment", "Lab coat (size M)",
+                 "Clean cotton lab coat, size M.",
+                 "good", "Faculty lobby", True),
+    "headphones": ("ceren", "Computer Accessories", "Noise-cancelling headphones",
+                   "Over-ear headphones with a carrying case and a spare cable.",
+                   "good", "Student Center", True),
+}
+
+# key: (hourly price, daily price or None). Listings that are not named here are free.
+PRICES = {
+    "graphing": (5, 25),
+    "multimeter": (6, 30),
+    "usb_hub": (2.5, None),  # a day costs 24 hours: ₺60
+    "tripod": (15, 60),
+    "racket": (4, 20),
+    "arduino": (8, 40),
+    "projector": (20, 120),
+    "bicycle": (10, 60),
+    "headphones": (3, None),
 }
 
 # (item, borrower, sent, first day, due day, outcome, reviews). Days are relative to today.
@@ -123,6 +158,15 @@ REQUESTS = (
     ("chess", "ada", -6, -4, 4, "active", ()),
     ("chess", "baris", -1, 10, 12, "pending", ()),
 )
+
+# Requests within one day: (item, borrower, sent, day, from hour, to hour, outcome).
+HOURLY_REQUESTS = (
+    ("graphing", "ceren", -1, 1, 9, 11, "pending"),            # exam slot: 2 h x ₺5 = ₺10
+    ("projector", "baris", -1, 2, 18, 22, "awaiting_pickup"),  # club event: 4 h x ₺20 = ₺80
+    ("bicycle", "ceren", -2, 3, 10, 16, "pending"),            # 6 h x ₺10 = ₺60 (one day)
+    ("arduino", "ceren", 0, 4, 14, 18, "pending"),             # 4 h x ₺8 = ₺32
+)
+
 
 
 def email_of(key):
@@ -170,11 +214,12 @@ class DemoSeeder:
             self.items[key] = self.insert(
                 """
                 INSERT INTO public.item (owner_id, category_id, title, description, condition,
-                                         pickup_location, is_listed)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                                         pickup_location, is_listed, hourly_price, daily_price)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING item_id
                 """,
-                (self.accounts[owner], self.categories[category], *fields),
+                (self.accounts[owner], self.categories[category], *fields,
+                 *PRICES.get(key, (None, None))),
             )
             self.connection.execute(
                 """
@@ -185,10 +230,22 @@ class DemoSeeder:
             )
 
     def add_request(self, item, borrower, sent, first, due, outcome, reviews):
+        """A request for whole days: from 00:00 on the first day to 00:00 after the due day."""
+        self.insert_request(item, borrower, sent, self.at(first, 0), self.at(due + 1, 0),
+                            outcome, (first, due, reviews))
+
+    def add_hourly_request(self, item, borrower, sent, day, from_hour, to_hour, outcome):
+        """A request within one day. Only pending requests and loans awaiting pickup."""
+        assert outcome in ("pending", "awaiting_pickup")
+        self.insert_request(item, borrower, sent, self.at(day, from_hour), self.at(day, to_hour),
+                            outcome, (day, day, ()))
+
+    def insert_request(self, item, borrower, sent, start_at, end_at, outcome, loan_days):
         owner_id = self.accounts[ITEMS[item][0]]
         borrower_id = self.accounts[borrower]
         is_loan = outcome not in ("pending", "withdrawn", "rejected")
-        # Sent at 10:00 and decided at 15:00 the same day.
+        # Sent at 10:00 and decided at 15:00 the same day. The total price is set by the
+        # database trigger from the listing's prices.
         decided_at = self.at(sent, 15) if is_loan or outcome == "rejected" else None
         request_id = self.insert(
             """
@@ -197,12 +254,13 @@ class DemoSeeder:
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             RETURNING request_id
             """,
-            (self.items[item], borrower_id, self.at(first, 0), self.at(due + 1, 0),
+            (self.items[item], borrower_id, start_at, end_at,
              "accepted" if is_loan else outcome, self.at(sent, 10), decided_at),
         )
         if outcome == "rejected":
             self.notify(borrower_id, request_id, "rejected", decided_at)
         if is_loan:
+            first, due, reviews = loan_days
             self.add_loan(request_id, owner_id, borrower_id, sent, first, due, outcome, reviews)
 
     def add_loan(self, request_id, owner_id, borrower_id, sent, first, due, status, reviews):
@@ -284,6 +342,8 @@ def seed_demo(connection, password):
     seeder.add_catalog()
     for request in REQUESTS:
         seeder.add_request(*request)
+    for request in HOURLY_REQUESTS:
+        seeder.add_hourly_request(*request)
     seeder.deactivate_category()
     if validate(connection):
         raise ValueError("Validation failed; nothing was committed.")
@@ -302,7 +362,10 @@ def main():
             seed_demo(connection, password)
     except ValueError as error:
         sys.exit(str(error))
-    print(f"Seeded {len(CATEGORIES)} categories, {len(ITEMS)} items and {len(REQUESTS)} requests.")
+    print(
+        f"Seeded {len(CATEGORIES)} categories, {len(ITEMS)} items "
+        f"({len(PRICES)} paid) and {len(REQUESTS) + len(HOURLY_REQUESTS)} requests."
+    )
     print("Sign in with DEMO_PASSWORD as:")
     for key, (_, _, role, _) in ACCOUNTS.items():
         print(f"  {email_of(key)} ({role})")

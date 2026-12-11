@@ -7,13 +7,16 @@ _DEMAND_SQL = (
     Path(__file__).resolve().parents[1] / "sql" / "queries" / "q02_category_demand.sql"
 ).read_text(encoding="utf-8")
 
-_ITEM_SELECT = """
-    SELECT i.*, c.name AS category_name, c.is_active AS category_active,
-           a.is_active AS owner_active, a.full_name AS owner_name
+_ITEM_COLUMNS = """
+    i.*, c.name AS category_name, c.is_active AS category_active,
+    a.is_active AS owner_active, a.full_name AS owner_name
+"""
+_ITEM_FROM = """
     FROM public.item AS i
     JOIN public.category AS c USING (category_id)
     JOIN public.account AS a ON a.account_id = i.owner_id
 """
+_ITEM_SELECT = "SELECT " + _ITEM_COLUMNS + _ITEM_FROM
 
 
 # Browse sort options. Keys must match services.catalog.SORT_OPTIONS.
@@ -22,6 +25,7 @@ _BROWSE_ORDER = {
     "oldest": "item_id ASC",
     "title": "lower(title), item_id DESC",
     "condition": "array_position(ARRAY['new', 'good', 'fair', 'worn']::text[], condition::text), item_id DESC",
+    "popular": "request_count DESC, item_id DESC",
 }
 
 
@@ -93,16 +97,27 @@ class CatalogRepository:
             (category_id,),
         )
 
-    def browse(self, category_id, keyword, condition, sort, limit, offset):
+    def browse(self, category_id, keyword, condition, sort, limit, offset, *, price=None,
+               max_hourly=None):
         # The ORDER BY clause comes only from the fixed _BROWSE_ORDER mapping; user input never
         # reaches the SQL text (NFR-02). An unknown sort key raises KeyError.
         # total_count is the number of matching listings before LIMIT/OFFSET (window function),
-        # so the page can show how many results the filters found.
+        # so the page can show how many results the filters found. request_count (all requests
+        # ever sent for the listing) drives the "Most requested" sort.
         return self._fetch(
-            "SELECT COUNT(*) OVER () AS total_count, listing.* FROM (" + _ITEM_SELECT + """
+            "SELECT COUNT(*) OVER () AS total_count, listing.* FROM (SELECT " + _ITEM_COLUMNS + """,
+                (SELECT COUNT(*) FROM public.borrow_request AS br
+                 WHERE br.item_id = i.item_id) AS request_count
+            """ + _ITEM_FROM + """
                 WHERE i.is_listed AND c.is_active AND a.is_active
                   AND (%(category_id)s::bigint IS NULL OR i.category_id = %(category_id)s)
                   AND (%(condition)s::text IS NULL OR i.condition = %(condition)s)
+                  AND (%(price)s::text IS NULL
+                       OR (%(price)s = 'free' AND i.hourly_price IS NULL)
+                       OR (%(price)s = 'paid' AND i.hourly_price IS NOT NULL))
+                  -- Free listings are always within a maximum price.
+                  AND (%(max_hourly)s::numeric IS NULL OR i.hourly_price IS NULL
+                       OR i.hourly_price <= %(max_hourly)s)
                   AND (strpos(lower(i.title), lower(%(keyword)s)) > 0
                        OR strpos(lower(i.description), lower(%(keyword)s)) > 0)
             ) AS listing
@@ -110,7 +125,7 @@ class CatalogRepository:
             LIMIT %(limit)s OFFSET %(offset)s
             """,
             {"category_id": category_id, "keyword": keyword, "condition": condition,
-             "limit": limit, "offset": offset},
+             "price": price, "max_hourly": max_hourly, "limit": limit, "offset": offset},
             many=True,
         )
 
@@ -129,8 +144,10 @@ class CatalogRepository:
     def create_item(self, owner_id, fields):
         return self._fetch(
             """
-            INSERT INTO public.item (owner_id, category_id, title, description, condition, pickup_location)
-            VALUES (%(owner_id)s, %(category_id)s, %(title)s, %(description)s, %(condition)s, %(pickup_location)s)
+            INSERT INTO public.item (owner_id, category_id, title, description, condition,
+                                     pickup_location, hourly_price, daily_price)
+            VALUES (%(owner_id)s, %(category_id)s, %(title)s, %(description)s, %(condition)s,
+                    %(pickup_location)s, %(hourly_price)s, %(daily_price)s)
             RETURNING item_id
             """,
             {**fields, "owner_id": owner_id},
@@ -141,7 +158,8 @@ class CatalogRepository:
             """
             UPDATE public.item SET category_id = %(category_id)s, title = %(title)s,
                 description = %(description)s, condition = %(condition)s,
-                pickup_location = %(pickup_location)s
+                pickup_location = %(pickup_location)s, hourly_price = %(hourly_price)s,
+                daily_price = %(daily_price)s
             WHERE item_id = %(item_id)s
             """,
             {**fields, "item_id": item_id},

@@ -34,6 +34,19 @@
         </select>
         {{ error('condition', errors) }}
     </label>
+    <label class="field">Price per hour (₺)
+        <input name="hourly_price" inputmode="decimal" maxlength="8" placeholder="Leave empty to lend for free"
+               value="{{ values.get('hourly_price') if values.get('hourly_price') is not none else '' }}"
+               {% if 'hourly_price' in errors %}aria-invalid="true" aria-describedby="error-hourly_price"{% endif %}>
+        {{ error('hourly_price', errors) }}
+    </label>
+    <label class="field">Price per day (₺, optional)
+        <input name="daily_price" inputmode="decimal" maxlength="9" placeholder="24 × the hourly price"
+               value="{{ values.get('daily_price') if values.get('daily_price') is not none else '' }}"
+               {% if 'daily_price' in errors %}aria-invalid="true" aria-describedby="error-daily_price"{% endif %}>
+        <span class="muted">A cheaper rate for whole days. Extra hours never cost more than one more day. Borrowers see the total before they send a request; payment is settled at pickup.</span>
+        {{ error('daily_price', errors) }}
+    </label>
     <button type="submit"{% if not categories %} disabled{% endif %}>Save listing</button>
 </form>
 {% endblock %}
