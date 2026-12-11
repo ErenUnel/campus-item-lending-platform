@@ -117,7 +117,7 @@ class BorrowRequestRepository:
             """
             INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at)
             VALUES (%s, %s, %s, %s)
-            RETURNING request_id, status, created_at
+            RETURNING request_id, status, created_at, total_price
             """,
             (item_id, borrower_id, start_at, end_at),
         )

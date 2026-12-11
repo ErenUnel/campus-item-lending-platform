@@ -16,6 +16,7 @@ import unittest
 from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.errors import CheckViolation
@@ -305,6 +306,8 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(query=query):
                 page = self._get(f"/items?q=Zz&{query}").get_data(as_text=True)
                 self.assertEqual({title for title in titles if title in page}, expected)
+        page = self._get("/items?q=Zz&max_price=0").get_data(as_text=True)
+        self.assertEqual({title for title in titles if title in page}, {"Zz Free Ruler"})
         for query in ("price=cheap", "max_price=-1", "max_price=abc"):
             with self.subTest(query=query):
                 self.assertEqual(self._get(f"/items?{query}").status_code, 400)
@@ -325,15 +328,54 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(response.headers["X-Frame-Options"], "DENY")
         self._as(self.owner)
-        too_big = self._post("/items", self._item_form(title="Zz Too Big", description="x" * (70 * 1024)))
+        too_big = self._post("/items", self._item_form(title="Zz Too Big", description="x" * (300 * 1024)))
         self.assertEqual(too_big.status_code, 413)
         self.assertEqual(self._scalar("SELECT COUNT(*) FROM public.item WHERE title = 'Zz Too Big'"), 0)
+
+    def test_longest_valid_description_fits_the_request_limit(self):
+        self._as(self.owner)
+        description = ("Çok güzel ğüşıöç 🎉\n" * 500)[:10000]
+        response = self._post("/items", self._item_form(title="Zz Long", description=description))
+        self.assertEqual(response.status_code, 303)
 
     def test_forms_without_csrf_token_change_nothing(self):
         self._as(self.owner)
         response = self._post("/items", self._item_form(title="Zz No Token"), csrf=False)
         self.assertEqual(response.status_code, 403)
         self.assertEqual(self._scalar("SELECT COUNT(*) FROM public.item WHERE title = 'Zz No Token'"), 0)
+
+    def _submit_request(self, item_id, expected_price):
+        start_at = self.now + timedelta(days=3)
+        end_at = start_at + timedelta(hours=2)
+        self.cur.execute(
+            """
+            INSERT INTO public.availability_period (item_id, start_at, end_at)
+            SELECT %s, %s, %s
+            WHERE NOT EXISTS (SELECT 1 FROM public.availability_period WHERE item_id = %s)
+            """,
+            (item_id, self.now + timedelta(days=1), self.now + timedelta(days=10), item_id),
+        )
+        local = lambda moment: moment.astimezone(ZoneInfo("Europe/Istanbul"))
+        form = {
+            "item_id": str(item_id),
+            "start_date": local(start_at).strftime("%Y-%m-%d"), "start_time": local(start_at).strftime("%H:%M"),
+            "end_date": local(end_at).strftime("%Y-%m-%d"), "end_time": local(end_at).strftime("%H:%M"),
+            "expected_price": expected_price,
+        }
+        return self._post("/requests", form)
+
+    def test_request_is_refused_when_the_price_changed(self):
+        self._as(self.borrower)
+        # ₺10/hour for 2 hours is ₺20; the owner raised the price after the page was shown.
+        self.cur.execute("UPDATE public.item SET hourly_price = 50 WHERE item_id = %s", (self.priced,))
+        response = self._submit_request(self.priced, "20.00")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("now ₺100.00", response.get_data(as_text=True))
+        count = "SELECT COUNT(*) FROM public.borrow_request WHERE item_id = %s"
+        self.assertEqual(self._scalar(count, (self.priced,)), 0)
+        self.assertEqual(self._submit_request(self.priced, "100.00").status_code, 303)
+        self.assertEqual(self._scalar(count, (self.priced,)), 1)
+        self.assertEqual(self._submit_request(self.free, "free").status_code, 303)
 
     def test_prices_are_shown_on_listing_and_requests(self):
         self._request(self.priced, 2)

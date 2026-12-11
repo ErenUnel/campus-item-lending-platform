@@ -124,10 +124,13 @@ class CatalogService:
             raise CatalogError(400, "Choose a valid sort order.")
         if price not in PRICE_FILTERS:
             raise CatalogError(400, "Choose a valid price filter.")
-        try:
-            max_hourly = parse_price(max_price, MAX_HOURLY_PRICE)
-        except ValueError as error:
-            raise CatalogError(400, "Enter a valid maximum price per hour.") from error
+        max_price = (max_price or "").strip()
+        max_hourly = None
+        if max_price:
+            # Unlike the listing form, 0 is kept here: a limit of ₺0 leaves only free listings.
+            if not _PRICE.match(max_price):
+                raise CatalogError(400, "Enter a valid maximum price per hour.")
+            max_hourly = Decimal(max_price.replace(",", "."))
         price_filter = {"price": price or None, "max_hourly": max_hourly}
         offset = (page - 1) * PAGE_SIZE
         with self.transaction() as repo:

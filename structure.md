@@ -175,7 +175,9 @@ where the remaining hours never cost more than one day; without a daily price a 
 24 hours. The function `public.rental_price()` holds this rule, and a trigger sets
 `total_price` when a request is inserted, ignoring any value the application sends, so a later
 price change does not affect existing requests and the stored price cannot be updated. Q-03
-returns the price of each free slot, and the request list and loan page show the stored total.
+returns the price of each free slot. The search page sends that price with the request, and a
+request is refused (nothing is saved) when the stored total differs because the owner changed the
+price in the meantime. The request list and loan page show the stored total.
 Payment itself is out of scope: it is settled at pickup.
 
 **Input security (NFR-02).** Every blueprint validates the session-bound CSRF token on POST
@@ -184,7 +186,8 @@ text, such as the browse sort order, are looked up in fixed mappings. Jinja auto
 and no template marks text as safe. Forms are validated on the server and invalid submissions
 change nothing. `app.py` sends `Content-Security-Policy` (this origin only, no framing),
 `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` on every response, marks the
-session cookie `HttpOnly`, and refuses request bodies over 64 KiB with 413.
+session cookie `HttpOnly`, and refuses request bodies over 256 KiB with 413 (the largest valid
+listing form fits).
 
 To populate a demo database, apply the account and catalog migrations, create or seed at
 least two active student accounts, and set `DATABASE_URL` to the demo database. Run

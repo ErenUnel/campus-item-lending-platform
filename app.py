@@ -54,8 +54,9 @@ def create_app(
         SECRET_KEY=os.getenv("SECRET_KEY"),
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_HTTPONLY=True,
-        # NFR-02: no form needs more than this; larger bodies are refused with 413.
-        MAX_CONTENT_LENGTH=64 * 1024,
+        # NFR-02: larger bodies are refused with 413. The largest form is a listing with a
+        # 10,000-character description; URL-encoded, one character can take up to 12 bytes.
+        MAX_CONTENT_LENGTH=256 * 1024,
         # Registration codes (services/mailer.py); without SMTP_HOST they are printed instead.
         SMTP_HOST=os.getenv("SMTP_HOST"),
         SMTP_PORT=os.getenv("SMTP_PORT"),

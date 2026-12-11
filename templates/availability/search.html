@@ -104,6 +104,8 @@
                                     <form method="post" action="{{ url_for('requests.submit') }}">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <input type="hidden" name="item_id" value="{{ item.item_id }}">
+                                        {# The price shown in this row; the request is refused if it changed meanwhile. #}
+                                        <input type="hidden" name="expected_price" value="{{ item.slot_price if item.slot_price is not none else 'free' }}">
                                         <input type="hidden" name="search_item_id" value="{{ values.item_id }}">
                                         <input type="hidden" name="start_date" value="{{ item.slot_start_at | to_istanbul_date }}">
                                         <input type="hidden" name="start_time" value="{{ item.slot_start_at | to_istanbul_time }}">

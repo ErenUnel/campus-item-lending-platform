@@ -1,5 +1,24 @@
+from decimal import Decimal, InvalidOperation
+
 from services.availability import check_times_not_past, parse_datetime_range, parse_positive_id
 from services.loans import LoanError, open_accepted_loan
+
+
+_NOT_SENT = object()
+
+
+def parse_expected_price(value):
+    """The total the borrower saw: a Decimal, None for "free", or _NOT_SENT without a value.
+
+    A value that is not a price never matches, so the request is refused."""
+    if value is None or value == "":
+        return _NOT_SENT
+    if value == "free":
+        return None
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        return Decimal("-1")
 
 
 PAGE_SIZE = 25
@@ -81,7 +100,17 @@ class BorrowRequestService:
                     "overlapping time period.",
                     values,
                 )
-            requests.insert_request(item_id, borrower_id, start_at, end_at)
+            inserted = requests.insert_request(item_id, borrower_id, start_at, end_at)
+            # The database trigger sets the total from the listing's current prices. If the
+            # owner changed them after the borrower saw the price, nothing is saved.
+            expected = parse_expected_price(form.get("expected_price"))
+            if expected is not _NOT_SENT and expected != inserted["total_price"]:
+                now = "free" if inserted["total_price"] is None else f"₺{inserted['total_price']:,.2f}"
+                raise RequestValidationError(
+                    f"The price of “{item['title']}” has changed: this time period is now {now}. "
+                    "Check the new price and send the request again.",
+                    values,
+                )
             return item["title"]
 
     # -------------------------------------------------------------- FR-06 (read)
