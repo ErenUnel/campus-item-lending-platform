@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'availability/_date_fields.html' import date_range_fields %}
+{% from 'availability/_date_fields.html' import bulk_daily_fields, datetime_range_fields, time_presets_datalist %}
 {% from 'loans/_status.html' import loan_status %}
 
 {% block title %}Availability · {{ item.title }}{% endblock %}
@@ -11,21 +11,36 @@
     </p>
     <h1>Availability · {{ item.title }}</h1>
     <p class="muted">
-        Borrowers can request this item only for dates that fall inside one window.
-        Windows of the same item cannot overlap; a window that starts the day after
-        another one ends is joined to it.
+        Borrowers can request this item for any time range that your windows cover.
+        You can add multiple separate time slots on the same day or multi-day windows.
+        Windows never overlap. Touching windows (such as 09:00–12:00 and 12:00–15:00) are listed
+        separately here, but together they count as one continuous period, so a request can span both.
     </p>
     {% if not item.is_listed %}
         <p class="notice">This item is unlisted, so it does not appear in search results.</p>
     {% endif %}
 
+    {{ time_presets_datalist(time_presets) }}
+
     <section class="card" aria-labelledby="add-heading">
         <h2 id="add-heading">Add a window</h2>
+        <p class="muted">Choose a start and end date with any minute-accurate time (HH:MM).</p>
         {% set add_form = form_period_id is none %}
         <form method="post" action="{{ url_for('availability.add_period', item_id=item.item_id) }}" class="stacked-form" novalidate>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            {{ date_range_fields('add', values if add_form else {}, errors if add_form else {}, today) }}
+            {{ datetime_range_fields('add', values if add_form else {}, errors if add_form else {}, today) }}
             <button type="submit">Add window</button>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="bulk-heading">
+        <h2 id="bulk-heading">Add daily windows</h2>
+        <p class="muted">Create one separate window per day with the same hours (up to 60 days at once).</p>
+        {% set bulk_form = form_period_id == 'bulk' %}
+        <form method="post" action="{{ url_for('availability.add_daily_periods', item_id=item.item_id) }}" class="stacked-form" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ bulk_daily_fields('bulk', values if bulk_form else {}, errors if bulk_form else {}, today) }}
+            <button type="submit" class="neutral">Add daily windows</button>
         </form>
     </section>
 
@@ -35,9 +50,9 @@
             <table>
                 <thead>
                     <tr>
-                        <th scope="col">First day</th>
-                        <th scope="col">Last day</th>
-                        <th scope="col">Change dates</th>
+                        <th scope="col">Starts</th>
+                        <th scope="col">Ends</th>
+                        <th scope="col">Change time window</th>
                         <th scope="col">Remove</th>
                     </tr>
                 </thead>
@@ -45,18 +60,25 @@
                     {% for period in periods %}
                         {% set editing = form_period_id == period.period_id %}
                         <tr>
-                            <td><time datetime="{{ period.start_date }}">{{ period.start_date }}</time></td>
+                            <td><time datetime="{{ period.start_at.isoformat() }}">{{ period.start_at | format_dt }}</time></td>
                             <td>
-                                <time datetime="{{ period.end_date }}">{{ period.end_date }}</time>
+                                <time datetime="{{ period.end_at.isoformat() }}">{{ period.end_at | format_dt }}</time>
                                 {% if period.is_past %}<span class="muted">(ended)</span>{% endif %}
                             </td>
                             <td>
                                 <form method="post" action="{{ url_for('availability.edit_period', item_id=item.item_id, period_id=period.period_id) }}" class="stacked-form" novalidate>
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    {{ date_range_fields('edit-' ~ period.period_id,
-                                                         values if editing else {'start_date': period.start_date.isoformat(), 'end_date': period.end_date.isoformat()},
-                                                         errors if editing else {}) }}
-                                    <button type="submit" class="neutral">Save dates</button>
+                                    {{ datetime_range_fields(
+                                        'edit-' ~ period.period_id,
+                                        values if editing else {
+                                            'start_date': period.start_at | to_istanbul_date,
+                                            'start_time': period.start_at | to_istanbul_time,
+                                            'end_date': period.end_at | to_istanbul_date,
+                                            'end_time': period.end_at | to_istanbul_time,
+                                        },
+                                        errors if editing else {}
+                                    ) }}
+                                    <button type="submit" class="neutral">Save window</button>
                                 </form>
                             </td>
                             <td>
@@ -76,13 +98,12 @@
 
     <h2>Accepted bookings</h2>
     {% if bookings %}
-        <p class="muted">Every window change must keep each of these bookings inside one window.</p>
+        <p class="muted">Every window change must keep each of these bookings covered by a window or by touching windows.</p>
         <ul class="timeline">
             {% for booking in bookings %}
                 <li>
                     <a href="{{ url_for('loans.timeline', loan_id=booking.loan_id) }}">
-                        <time datetime="{{ booking.start_date }}">{{ booking.start_date }}</time> –
-                        <time datetime="{{ booking.end_date }}">{{ booking.end_date }}</time>
+                        <time datetime="{{ booking.start_at.isoformat() }}">{{ format_dt_range(booking.start_at, booking.end_at) }}</time>
                     </a>
                     <span class="muted">{{ booking.borrower_name }} · {{ loan_status(booking.status) }}</span>
                 </li>

@@ -13,8 +13,8 @@
                         <th scope="col">Item</th>
                         <th scope="col">Owner</th>
                         <th scope="col">Borrower</th>
-                        <th scope="col">Due date</th>
-                        <th scope="col">Days late</th>
+                        <th scope="col">Due back</th>
+                        <th scope="col">Overdue by</th>
                         <th scope="col">Status</th>
                         <th scope="col">Last activity</th>
                     </tr>
@@ -31,8 +31,8 @@
                             </th>
                             <td>{{ loan.lender_name }}</td>
                             <td>{{ loan.borrower_name }}</td>
-                            <td><time datetime="{{ loan.end_date }}">{{ loan.end_date }}</time></td>
-                            <td>{{ loan.days_late }}</td>
+                            <td><time datetime="{{ loan.end_at.isoformat() }}">{{ loan.end_at | format_dt }}</time></td>
+                            <td>{{ loan.overdue_minutes | format_overdue_minutes }}</td>
                             <td>{{ loan_status(loan.status) }}</td>
                             <td>
                                 {% if loan.last_action_at %}

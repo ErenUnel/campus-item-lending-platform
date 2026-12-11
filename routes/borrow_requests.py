@@ -49,12 +49,17 @@ def create_borrow_request_blueprint(
 
     @blueprint.errorhandler(RequestValidationError)
     def invalid_request(error):
-        # Show the search for the same dates again, with the reason above the results.
+        # Show the search for the same time range again, with the reason above the results.
         search_args = {
-            key: request.form.get(key, "")
-            for key in ("start_date", "end_date", "category_id", "q", "page")
+            "start_date": request.form.get("search_start_date") or request.form.get("start_date", ""),
+            "start_time": request.form.get("search_start_time") or request.form.get("start_time", ""),
+            "end_date": request.form.get("search_end_date") or request.form.get("end_date", ""),
+            "end_time": request.form.get("search_end_time") or request.form.get("end_time", ""),
+            "category_id": request.form.get("category_id", ""),
+            "q": request.form.get("q", ""),
+            "page": request.form.get("page", ""),
+            "item_id": request.form.get("search_item_id", ""),
         }
-        search_args["item_id"] = request.form.get("search_item_id", "")
         page = availability_service.search(g.request_actor_id, search_args)
         return render_template(
             "availability/search.html", **page, request_error=str(error)

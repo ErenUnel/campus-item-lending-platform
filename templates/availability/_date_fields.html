@@ -1,16 +1,71 @@
-{# Start and end date inputs with the error beside each field (NFR-05). #}
-{% macro date_range_fields(prefix, values, errors, min_date=None) %}
-    {% for name, label in [('start_date', 'First day'), ('end_date', 'Last day')] %}
-        {% set field_id = prefix ~ '-' ~ name %}
-        <div class="field{% if errors[name] %} has-error{% endif %}">
-            <label for="{{ field_id }}">{{ label }}</label>
-            <input id="{{ field_id }}" name="{{ name }}" type="date" required
-                   value="{{ values.get(name, '') }}"
-                   {% if min_date %}min="{{ min_date }}"{% endif %}
-                   {% if errors[name] %}aria-invalid="true" aria-describedby="{{ field_id }}-error"{% endif %}>
-            {% if errors[name] %}
-                <p class="field-error" id="{{ field_id }}-error">{{ errors[name] }}</p>
-            {% endif %}
+{# Start and end date+time inputs with per-field errors (NFR-05). #}
+{% macro time_presets_datalist(time_presets) %}
+    <datalist id="time-presets">
+        {% for preset in time_presets %}
+            <option value="{{ preset }}"></option>
+        {% endfor %}
+    </datalist>
+{% endmacro %}
+
+{% macro datetime_range_fields(prefix, values, errors, min_date=None) %}
+    {% for date_name, time_name, date_label, time_label in [
+        ('start_date', 'start_time', 'Start date', 'Start time'),
+        ('end_date', 'end_time', 'End date', 'End time'),
+    ] %}
+        {% set date_id = prefix ~ '-' ~ date_name %}
+        {% set time_id = prefix ~ '-' ~ time_name %}
+        <div class="datetime-pair">
+            <div class="field{% if errors[date_name] %} has-error{% endif %}">
+                <label for="{{ date_id }}">{{ date_label }}</label>
+                <input id="{{ date_id }}" name="{{ date_name }}" type="date" required
+                       value="{{ values.get(date_name, '') }}"
+                       {% if min_date %}min="{{ min_date }}"{% endif %}
+                       {% if errors[date_name] %}aria-invalid="true" aria-describedby="{{ date_id }}-error"{% endif %}>
+                {% if errors[date_name] %}
+                    <p class="field-error" id="{{ date_id }}-error">{{ errors[date_name] }}</p>
+                {% endif %}
+            </div>
+            <div class="field{% if errors[time_name] %} has-error{% endif %}">
+                <label for="{{ time_id }}">{{ time_label }}</label>
+                <input id="{{ time_id }}" name="{{ time_name }}" type="time" step="60" list="time-presets" required
+                       value="{{ values.get(time_name, '') }}"
+                       {% if errors[time_name] %}aria-invalid="true" aria-describedby="{{ time_id }}-error"{% endif %}>
+                {% if errors[time_name] %}
+                    <p class="field-error" id="{{ time_id }}-error">{{ errors[time_name] }}</p>
+                {% endif %}
+            </div>
         </div>
     {% endfor %}
+{% endmacro %}
+
+{% macro bulk_daily_fields(prefix, values, errors, min_date=None) %}
+    <div class="datetime-pair">
+        {% for name, label in [('bulk_start_date', 'First day'), ('bulk_end_date', 'Last day')] %}
+            {% set field_id = prefix ~ '-' ~ name %}
+            <div class="field{% if errors[name] %} has-error{% endif %}">
+                <label for="{{ field_id }}">{{ label }}</label>
+                <input id="{{ field_id }}" name="{{ name }}" type="date" required
+                       value="{{ values.get(name, '') }}"
+                       {% if min_date %}min="{{ min_date }}"{% endif %}
+                       {% if errors[name] %}aria-invalid="true" aria-describedby="{{ field_id }}-error"{% endif %}>
+                {% if errors[name] %}
+                    <p class="field-error" id="{{ field_id }}-error">{{ errors[name] }}</p>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+    <div class="datetime-pair">
+        {% for name, label in [('bulk_start_time', 'Daily start time'), ('bulk_end_time', 'Daily end time')] %}
+            {% set field_id = prefix ~ '-' ~ name %}
+            <div class="field{% if errors[name] %} has-error{% endif %}">
+                <label for="{{ field_id }}">{{ label }}</label>
+                <input id="{{ field_id }}" name="{{ name }}" type="time" step="60" list="time-presets" required
+                       value="{{ values.get(name, '') }}"
+                       {% if errors[name] %}aria-invalid="true" aria-describedby="{{ field_id }}-error"{% endif %}>
+                {% if errors[name] %}
+                    <p class="field-error" id="{{ field_id }}-error">{{ errors[name] }}</p>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
 {% endmacro %}

@@ -37,11 +37,11 @@
                                 {% endif %}
                             </th>
                             <td><a href="{{ url_for('reviews.profile_ratings', account_id=row.other_party_id) }}">{{ row.other_party_name }}</a></td>
-                            <td><time datetime="{{ row.start_date }}">{{ row.start_date }}</time></td>
-                            <td><time datetime="{{ row.end_date }}">{{ row.end_date }}</time></td>
+                            <td><time datetime="{{ row.start_at.isoformat() }}">{{ row.start_at | format_dt }}</time></td>
+                            <td><time datetime="{{ row.end_at.isoformat() }}">{{ row.end_at | format_dt }}</time></td>
                             <td>
                                 {{ request_status(row.status) }}
-                                {% if row.is_expired %}<span class="muted event-time">Dates have passed</span>{% endif %}
+                                {% if row.is_expired %}<span class="muted event-time">Time period has passed</span>{% endif %}
                                 {% if row.has_conflict %}<span class="muted event-time">Overlaps an accepted booking</span>{% endif %}
                             </td>
                             <td>

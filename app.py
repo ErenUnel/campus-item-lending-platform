@@ -24,7 +24,14 @@ from routes.reviews import create_review_blueprint
 from services.accounts import AccountService
 from services.loans import LoanService
 from services.mailer import create_code_sender
-from services.availability import AvailabilityService
+from services.availability import (
+    AvailabilityService,
+    format_dt,
+    format_dt_range,
+    format_overdue_minutes,
+    to_istanbul_date,
+    to_istanbul_time,
+)
 from services.borrow_requests import BorrowRequestService
 from services.notifications import NotificationService
 from services.reviews import ReviewService
@@ -57,6 +64,11 @@ def create_app(
     if config is not None:
         app.config.update(config)
     app.add_template_global(csrf_token)
+    app.add_template_filter(format_dt, "format_dt")
+    app.add_template_global(format_dt_range, "format_dt_range")
+    app.add_template_filter(format_overdue_minutes, "format_overdue_minutes")
+    app.add_template_filter(to_istanbul_date, "to_istanbul_date")
+    app.add_template_filter(to_istanbul_time, "to_istanbul_time")
 
     @contextmanager
     def loan_transaction():

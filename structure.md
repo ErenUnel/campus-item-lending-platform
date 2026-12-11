@@ -186,17 +186,27 @@ category/item migrations and before the loan migration; Mert's category/item mig
 timestamp between `20261129200000` and `20261129202000`. If `account`, `category` or `item` is
 missing, the migration stops with a message that names the missing tables. It enables
 `btree_gist` for the exclusion constraint that keeps the windows of one item from overlapping.
-A trigger rejects requests for one's own item, keeps the item, borrower and dates of a request
-fixed, and allows status changes only from `pending`.
+A trigger rejects requests for one's own item, keeps the item, borrower and time period of a
+request fixed, and allows status changes only from `pending`.
+
+`20261210120000_hourly_availability_and_requests.sql` (Cemşah Aksünger) replaced the inclusive
+`DATE` columns of both tables with half-open `[start_at, end_at)` `TIMESTAMPTZ` ranges with
+minute precision. Existing rows keep their days: `start_at` is the first day at 00:00 and
+`end_at` the day after the last day at 00:00, Europe/Istanbul time. Two ranges `[a, b)` and
+`[c, d)` overlap when `a < d AND b > c`. Touching windows such as 09:00–12:00 and 12:00–15:00
+do not overlap and are stored as separate rows, but sending, accepting and searching treat them
+as one continuous period: `range_agg` joins them, and a request must lie inside the union of
+the item's windows. This needs PostgreSQL 14 or newer (multiranges).
 
 | Method and route | Operation |
 |---|---|
 | `GET /availability?page=…` | The signed-in owner's items (25 per page) with the next window, upcoming windows and pending requests; links to each item's availability page, also before anybody has requested the item |
 | `GET /items/<item_id>/availability` | The owner's windows and the accepted bookings that the windows must keep covered |
-| `POST /items/<item_id>/availability` | Add a window (not in the past, no overlap; a touching window is merged into it) |
-| `POST /items/<item_id>/availability/<period_id>/edit`, `POST /items/<item_id>/availability/<period_id>/delete` | Change or remove a window; refused (`409`) if an open loan would be left outside every window |
-| `GET /items/available?start_date=…&end_date=…&category_id=…&q=…&page=…` | Items free for the whole range (Q-03), 50 per page with the total number of matches, each with a Request button. Can move into Mert's `/items` catalog later. |
-| `POST /requests` | Send a request for dates inside one window (not for one's own item, no overlapping pending request of one's own, not for dates of an open loan or while the item is overdue) |
+| `POST /items/<item_id>/availability` | Add a window (not in the past, no overlap; a touching window stays a separate row) |
+| `POST /items/<item_id>/availability/bulk` | Add one window per day for up to 60 days with the same daily hours; if one overlaps an existing window, none are added |
+| `POST /items/<item_id>/availability/<period_id>/edit`, `POST /items/<item_id>/availability/<period_id>/delete` | Change or remove a window; refused (`409`) if an open loan would no longer be covered by the windows |
+| `GET /items/available?start_date=…&start_time=…&end_date=…&end_time=…&category_id=…&item_id=…&q=…&page=…` | Matching windows for the time range (Q-03), 50 per page with the total number of matches. Each row shows the free slot inside the range, marks a full match and has a Request button for that slot. Mert's listing page links here with `item_id` to search one item. |
+| `POST /requests` | Send a request for a time period the item's windows cover (not for one's own item, no overlapping pending request of one's own, not for a period of an open loan or while the item is overdue) |
 | `GET /requests?direction=incoming\|outgoing&page=…` | Requests for my items or sent by me, pending first, 25 per page |
 | `POST /requests/<request_id>/withdraw` | Borrower withdraws a pending request |
 | `POST /requests/<request_id>/accept` | Owner accepts; opens the loan and redirects to its timeline |
@@ -204,22 +214,31 @@ fixed, and allows status changes only from `pending`.
 
 The main menu shows **Find items**, **Requests** and **My availability** to signed-in users.
 
+Q-03 lists each matching window of a listed item whose owner and category are active and which
+is not the viewer's own. A window matches when it overlaps the searched range and no open loan
+overlaps its part inside the range; an item with an overdue loan is left out. Matching windows
+of one item that touch are listed as one continuous window, and windows separated by a gap are
+listed separately.
+
 Every change to windows or decisions locks the item row first, like the loan transitions.
 Sending a request locks the borrower's account row (`FOR SHARE`) and then the item row
 (`FOR UPDATE`), the same order as closing an account. So a request is either committed before
 the account starts closing (and is withdrawn by it) or sees the closed account, and two
 requests for the same item are checked one after the other (no duplicate pending request, no
-request for dates booked in the meantime). Accepting runs in one transaction: lock the item, lock the request and re-check that it is
-pending, its dates have not passed, the item is listed, both accounts and the category are
-active and one window covers the dates; then mark it accepted, call `open_accepted_loan`
-(rejects overlapping open loans and overdue items), notify the borrower, and reject and notify
-the other pending requests that overlap the accepted dates. Any error rolls back all of it.
+request for a period booked in the meantime). Accepting runs in one transaction: lock the item,
+lock the request and re-check that it is pending, its period has not ended, the item is listed,
+both accounts and the category are active and the windows cover the period; then mark it
+accepted, call `open_accepted_loan` (rejects overlapping open loans and overdue items), notify
+the borrower, and reject and notify the other pending requests that overlap the accepted
+period. Any error rolls back all of it.
 
 Sample data: `python -m seeds.availability_and_requests` fills both tables on a database that
-already has accounts, categories and items (about 2,000 windows and 10,000 requests). Accepted
-requests get their loan, loan events and notifications with statuses that match the dates, so
-the data passes the checks the script runs at the end. Performance (NFR-04):
+already has accounts, categories and items (about 2,400 windows and 10,000 requests). Accepted
+requests get their loan, loan events and notifications with statuses that match the time
+period, so the data passes the checks the script runs at the end. Performance (NFR-04):
 `python -m benchmarks.nfr04_search`, results in [docs/nfr04_search_performance.md](docs/nfr04_search_performance.md).
+Tests: `tests/test_hourly_availability_and_loans.py` and `tests/test_availability_coverage.py`
+(set `DATABASE_URL`; every test rolls back its changes).
 
 ### Cemşah Aksünger — Loans and Returns — Implemented
 

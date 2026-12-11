@@ -3,7 +3,11 @@ from psycopg.errors import DeadlockDetected
 
 from csrf import validate_csrf_token
 from routes.loans import read_session_account_id
-from services.availability import AvailabilityError, AvailabilityValidationError
+from services.availability import (
+    AvailabilityError,
+    AvailabilityValidationError,
+    format_dt_range,
+)
 
 
 _MAX_ID = 2**63 - 1
@@ -74,22 +78,29 @@ def create_availability_blueprint(service, account_id_reader=read_session_accoun
     @blueprint.post(_ITEM_PATH)
     def add_period(item_id):
         period = service.add_period(item_id, g.availability_viewer_id, request.form)
-        flash(f"Available from {period['start_date']} to {period['end_date']}.")
+        flash(f"Available: {format_dt_range(period['start_at'], period['end_at'])}.")
+        return redirect(url_for("availability.manage", item_id=item_id), code=303)
+
+    @blueprint.post(_ITEM_PATH + "/bulk")
+    def add_daily_periods(item_id):
+        periods = service.add_daily_periods(item_id, g.availability_viewer_id, request.form)
+        count = len(periods)
+        flash(f"Added {count} daily availability window{'s' if count != 1 else ''}.")
         return redirect(url_for("availability.manage", item_id=item_id), code=303)
 
     @blueprint.post(_PERIOD_PATH + "/edit")
     def edit_period(item_id, period_id):
         period = service.update_period(item_id, period_id, g.availability_viewer_id, request.form)
-        flash(f"Window changed to {period['start_date']} – {period['end_date']}.")
+        flash(f"Window changed to {format_dt_range(period['start_at'], period['end_at'])}.")
         return redirect(url_for("availability.manage", item_id=item_id), code=303)
 
     @blueprint.post(_PERIOD_PATH + "/delete")
     def delete_period(item_id, period_id):
         period = service.delete_period(item_id, period_id, g.availability_viewer_id)
-        flash(f"Window {period['start_date']} – {period['end_date']} removed.")
+        flash(f"Window {format_dt_range(period['start_at'], period['end_at'])} removed.")
         return redirect(url_for("availability.manage", item_id=item_id), code=303)
 
-    # ------------------------------------------------------------------ FR-05: date search (Q-03)
+    # ------------------------------------------------------------------ FR-05: time search (Q-03)
     @blueprint.get("/items/available")
     def search():
         page = service.search(g.availability_viewer_id, request.args)
