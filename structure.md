@@ -312,8 +312,40 @@ restore and verify the database.
 ## Project status
 - [x] Milestone 1 – Project proposal
 - [x] Milestone 2 – ER diagram and data model design
-- [ ] Milestone 3 – Database implementation and Flask app
+- [x] Milestone 3 – Database implementation and Flask app
 - [ ] Milestone 4 – Final demo and documentation
+
+## Milestone 4 Plan — Planned
+
+Deadline: 22 December 2026, 23:59 (only the team leader submits). The remaining work comes from
+the Milestone 3 report (Section 9.1) and the Milestone 4 deliverables. Every member keeps their
+tables from Milestones 1–3, writes the normalization and documentation parts for those tables,
+and works on a feature branch with a pull request as before.
+
+| Date | Milestone |
+|---|---|
+| 16 Dec | Bulk rental design agreed in `docs/bulk_rental.md` (written by İsmail, reviewed by Cemşah and Sadi) |
+| 19 Dec | Code freeze: every feature pull request merged into `main` |
+| 20 Dec | Seeds, demonstration data, NFR checks and screenshots on the final `main` |
+| 21 Dec | Documentation complete; demo rehearsal |
+| 22 Dec | Cemşah submits |
+
+Bulk rental (TA feedback): a borrower requests several listings of the same owner
+for one time period in a single request. The proposal for the design document is that each
+listing keeps its own `borrow_request` and `loan` row, so the existing rules and tests stay
+valid; a new group row ties them together; the owner accepts or rejects the group as a whole
+in one transaction; and after the group is completed each participant writes one review.
+Nothing is built before the design document is agreed.
+
+| Member | Features and fixes | Normalization (3NF/BCNF) | Documentation sections |
+|---|---|---|---|
+| Cemşah Aksünger (Team Leader) | Bulk rental, loan side: open, pick up and return the loans of a group together, group timeline; end-to-end review of the full flow | `loan`, `loan_event` | Loan lifecycle, transactions and consistency (NFR-03), Q-04; demo script; assembling and submitting the final document |
+| Eren Ünel | Automated tests for the account flows; Supabase: apply the newest migrations, SMTP for verification e-mails | `account`, `contact_preference`, `pending_registration` | Final ER diagram and ER-to-table mapping; authentication and authorization; setup and run instructions; Q-01 |
+| Mert Alma | Owner earnings summary for paid rentals (raw SQL aggregate); catalog edge cases; README description updated for paid rentals | `category`, `item` | CRUD operations and their implementation; Q-02; input safety (NFR-02) |
+| İsmail Köylü | Bulk rental design document; request side: group table and migration, multi-listing request, group accept and reject, Q-03 and seed updates, tests; NFR-04 measured again | `availability_period`, `borrow_request`, bulk rental group table | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
+| Muhammed Ahmet Sadi Kerimi | Bulk rental, review and notification side: one review per participant per group, group notifications; review seed for the benchmark data (about 6,000 reviews); 360 px check (NFR-05); restore test on the final data (NFR-07) | `review`, `notification` | Project overview; complex queries section (each owner explains their own query); Q-05; NFR-05, NFR-07 |
+
+Optional, only if time remains after 19 December: a separate JSON API for a mobile client.
 
 ## Local Development
 
