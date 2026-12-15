@@ -21,7 +21,7 @@ A Flask web application where university students lend and borrow items (calcula
 ## Project status
 - [x] Milestone 1 – Project proposal
 - [x] Milestone 2 – ER diagram and data model design
-- [ ] Milestone 3 – Database implementation and Flask app
+- [x] Milestone 3 – Database implementation and Flask app
 - [ ] Milestone 4 – Final demo and documentation
 
 Flask renders the loan timeline and overdue queue as Jinja pages. Loan actions use HTML
