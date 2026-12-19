@@ -312,8 +312,47 @@ restore and verify the database.
 ## Project status
 - [x] Milestone 1 – Project proposal
 - [x] Milestone 2 – ER diagram and data model design
-- [ ] Milestone 3 – Database implementation and Flask app
+- [x] Milestone 3 – Database implementation and Flask app
 - [ ] Milestone 4 – Final demo and documentation
+
+## Milestone 4 Plan — Planned
+
+Deadline: 22 December 2026, 23:59 (only the team leader submits). The remaining work comes from
+the Milestone 3 report (Section 9.1) and the Milestone 4 deliverables. Every member keeps their
+tables from Milestones 1–3, writes the normalization and documentation parts for those tables,
+and works on a feature branch with a pull request as before.
+
+The first dates (design agreed on 16 December, code freeze on 19 December) have passed: the
+bulk rental design was still in review and no implementation pull request was open. Updated
+dates (proposal):
+
+| Date | Milestone |
+|---|---|
+| 21 Dec, 18:00 | Code freeze: every feature pull request merged into `main`; afterwards only fixes |
+| 21 Dec | Seeds, demonstration data, NFR checks and screenshots on the final `main` |
+| 22 Dec | Report (Milestone 4 template) and presentation slides complete; Cemşah submits both by 23:59. No commits after 23:59 |
+| 23 Dec, 10:35 | Presentation (Group 14, room Z-19); the live demo follows on the date the TA sets |
+
+Bulk rental (TA feedback): a borrower requests several listings of the same owner
+for one time period in a single request. The proposal for the design document is that each
+listing keeps its own `borrow_request` and `loan` row, so the existing rules and tests stay
+valid; a new group row ties them together; the owner accepts or rejects the group as a whole
+in one transaction; and after the group is completed each participant writes one review.
+**Decision (proposed by İsmail on 19 December): bulk rental is not built in Milestone 4.** The
+time before the code freeze is too short to build and test the request, loan and review sides
+together. The design and a tested prototype are in pull request #16 (`docs/bulk_rental.md`),
+and the final report describes bulk rental as the designed next step. The team confirms the
+decision by approving pull requests #15 and #16.
+
+| Member | Features and fixes | Normalization (3NF/BCNF) | Documentation sections |
+|---|---|---|---|
+| Cemşah Aksünger (Team Leader) | End-to-end review of the full flow; review of the bulk rental design (loan side, Section 6 of the design) | `loan`, `loan_event` | Loan lifecycle, transactions and consistency (NFR-03), Q-04; demo script; assembling and submitting the final document |
+| Eren Ünel | Automated tests for the account flows; Supabase: apply the newest migrations, SMTP for verification e-mails | `account`, `contact_preference`, `pending_registration` | Final ER diagram and ER-to-table mapping; authentication and authorization; setup and run instructions; Q-01 |
+| Mert Alma | Owner earnings summary for paid rentals (raw SQL aggregate); catalog edge cases; README description updated for paid rentals | `category`, `item` | CRUD operations and their implementation; Q-02; input safety (NFR-02) |
+| İsmail Köylü | Bulk rental design document and prototype (pull request #16); search page and seed updates; NFR-04 measured again | `availability_period`, `borrow_request` (and the designed `request_group`, `request_group_member`) | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
+| Muhammed Ahmet Sadi Kerimi | Review of the bulk rental design (reviews and notifications, Section 7 of the design); review seed for the benchmark data (about 6,000 reviews); 360 px check (NFR-05); restore test on the final data (NFR-07) | `review`, `notification` | Project overview; complex queries section (each owner explains their own query); Q-05; NFR-05, NFR-07 |
+
+Optional, only if time remains before the code freeze: a separate JSON API for a mobile client.
 
 ## Local Development
 
