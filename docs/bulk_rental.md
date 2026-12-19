@@ -1,10 +1,15 @@
-# Bulk Rental — Design (Proposal)
+# Bulk Rental — Design (Next Step)
 
 Responsible member: İsmail Köylü (request side). Loan side: Cemşah Aksünger. Reviews and
 notifications: Muhammed Ahmet Sadi Kerimi.
 
-Status: **proposal for team review.** Nothing is built before the team agrees on this document
-(see the Milestone 4 plan in pull request #15). The questions at the end are open on purpose.
+Status: **designed, not built in Milestone 4.** On 19 December 2026 İsmail proposed to keep bulk
+rental as a design. The remaining time before the code freeze (21 December, 18:00) is too short
+to build and test it on the request, loan and review sides together. The application, the
+migrations and the seeds therefore do not change. This document and the prototype are the
+design of the next step, and the final report describes bulk rental that way. The team confirms
+the decision by approving this pull request; see also the Milestone 4 plan in pull request #15.
+The questions at the end stay open for the implementation.
 
 Revision of 19 December 2026, after Cemşah's review:
 
@@ -337,20 +342,16 @@ Notifications: no schema change.
 
 ## 9. Work Order
 
-The original dates (design agreed on 16 December, code freeze on 19 December) have passed
-without an agreement. The final submission is on 22 December 2026 at 23:59, and no commits are
-allowed after it. The proposal:
+Milestone 4 builds nothing (see Status). When bulk rental is built later, the work order is:
 
-| When | Who | What |
+| Step | Who | What |
 |---|---|---|
-| 20 Dec | Team | Decide: build bulk rental now, or document it as designed future work |
-| By 21 Dec, 18:00 (code freeze) | İsmail, then Cemşah and Sadi | Only if built: the request-side pull request first (migration, constraint trigger, flows, pages, tests), then the loan and review/notification pull requests on top of it; all merged before the freeze |
-| 22 Dec | Team | Final data and checks on `main`; the report describes what was built |
+| 1 | Team | Answer the open questions (Section 10) |
+| 2 | İsmail | Request-side pull request: migration from `docs/bulk_rental_prototype/prototype.sql`, the lock set of Section 4.1, flows, pages and tests |
+| 3 | Cemşah, Sadi | Loan-side and review/notification pull requests on top of step 2 |
+| 4 | Team | Seeds and demonstration data with groups; NFR-04 measured again |
 
-If it is not built, this document and the prototype stay in the repository, and the final
-report describes bulk rental as the designed next step.
-
-## 10. Open Questions
+## 10. Open Questions (for the implementation)
 
 1. Is 10 listings per group the right limit?
 2. Reviews: option A or option B (Section 7)?
