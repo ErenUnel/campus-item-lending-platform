@@ -322,20 +322,24 @@ the Milestone 3 report (Section 9.1) and the Milestone 4 deliverables. Every mem
 tables from Milestones 1–3, writes the normalization and documentation parts for those tables,
 and works on a feature branch with a pull request as before.
 
+The first dates (design agreed on 16 December, code freeze on 19 December) have passed: the
+bulk rental design is still in review and no implementation pull request is open. Updated
+dates (proposal):
+
 | Date | Milestone |
 |---|---|
-| 16 Dec | Bulk rental design agreed in `docs/bulk_rental.md` (written by İsmail, reviewed by Cemşah and Sadi) |
-| 19 Dec | Code freeze: every feature pull request merged into `main` |
-| 20 Dec | Seeds, demonstration data, NFR checks and screenshots on the final `main` |
-| 21 Dec | Documentation complete; demo rehearsal |
-| 22 Dec | Cemşah submits |
+| 20 Dec | Decision on bulk rental: build it, or document it as designed future work. The design is in review in pull request #16 (`docs/bulk_rental.md` on that branch, not yet on `main`) |
+| 21 Dec, 18:00 | Code freeze: every feature pull request merged into `main`; afterwards only fixes |
+| 21 Dec | Seeds, demonstration data, NFR checks and screenshots on the final `main` |
+| 22 Dec | Report (Milestone 4 template) and presentation slides complete; Cemşah submits both by 23:59. No commits after 23:59 |
+| 23 Dec, 10:35 | Presentation (Group 14, room Z-19); the live demo follows on the date the TA sets |
 
 Bulk rental (TA feedback): a borrower requests several listings of the same owner
 for one time period in a single request. The proposal for the design document is that each
 listing keeps its own `borrow_request` and `loan` row, so the existing rules and tests stay
 valid; a new group row ties them together; the owner accepts or rejects the group as a whole
 in one transaction; and after the group is completed each participant writes one review.
-Nothing is built before the design document is agreed.
+Nothing is built before the design document (pull request #16) is agreed.
 
 | Member | Features and fixes | Normalization (3NF/BCNF) | Documentation sections |
 |---|---|---|---|
@@ -345,7 +349,7 @@ Nothing is built before the design document is agreed.
 | İsmail Köylü | Bulk rental design document; request side: group table and migration, multi-listing request, group accept and reject, search page and seed updates, tests; NFR-04 measured again | `availability_period`, `borrow_request`, bulk rental group table | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
 | Muhammed Ahmet Sadi Kerimi | Bulk rental, review and notification side: one review per participant per group, group notifications; review seed for the benchmark data (about 6,000 reviews); 360 px check (NFR-05); restore test on the final data (NFR-07) | `review`, `notification` | Project overview; complex queries section (each owner explains their own query); Q-05; NFR-05, NFR-07 |
 
-Optional, only if time remains after 19 December: a separate JSON API for a mobile client.
+Optional, only if time remains before the code freeze: a separate JSON API for a mobile client.
 
 ## Local Development
 
