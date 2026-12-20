@@ -8,6 +8,8 @@ export type Slot = Booking & {
 };
 export type Sent = Booking & {
   request_id: string; item_id: string; loan_id: string | null; conflict: boolean; party_id: string; created_at: string; status: 'pending' | 'accepted' | 'rejected' | 'withdrawn'; expired: boolean;
+  // Bulk rental: requests sent together are accepted, rejected or withdrawn as one group.
+  group_id: string | null; group_size: number | null; group_total: string | null; group_conflict: boolean; group_start: boolean;
 };
 export type Page<T> = { items: T[]; page: number; has_next: boolean };
 export type Results = Page<Slot> & { total: number; categories: CategoryRow[] };
@@ -50,6 +52,7 @@ export type CategoryRow = { category_id: string; name: string; is_active: boolea
 export type Values = Record<string, string>;
 export type ResponseData = {
   item_id?: string; loan_id?: string; rejected?: number; deleted?: boolean; count?: number;
+  members?: number; loan_ids?: string[];
 };
 
 export function query(path: string, params: Values) {

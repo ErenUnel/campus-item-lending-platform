@@ -7,7 +7,7 @@ Status (21 December 2026): **the request side is built** (Sections 2–5). The m
 `supabase/migrations/20261221090000_add_request_groups.sql` adds the tables and triggers of the
 prototype; sending, withdrawing, accepting and rejecting a group, the lock set of Section 4.1 and
 one notification per group (Section 7) are in `services/borrow_requests.py`, and the tests are
-in `tests/test_request_groups.py`. Each listing of an accepted group gets its own loan and its
+in `tests/test_request_groups.py`. The mobile app decides and withdraws groups too (Section 5). Each listing of an accepted group gets its own loan and its
 own reviews, as for single requests. **Not built yet:** the group loan actions and group page
 (Section 6), one review per group (Section 7, reviews) and groups in the seed scripts
 (Section 8). On 19 December the team had decided to keep bulk rental as a design; on
@@ -281,6 +281,11 @@ change. Today `_deactivate` creates one notification **per rejected request**.
   (the sum of the members' `total_price`) and the group buttons instead of per-row buttons.
 - Group IDs are checked like request IDs: another account's group answers `404`; the URL
   authorization tests are extended to the new routes.
+- **Mobile app:** `/api/v1/requests` rows carry the group fields, and the app's *Talepler*
+  tab shows *Hepsini kabul et / reddet / geri çek* on the group's first row instead of the
+  single buttons. `POST /api/v1/requests/groups/<group_id>/{accept,reject,withdraw}` call the
+  same service functions as the web routes (tested in `tests/test_mobile.py`). Groups are
+  sent from the web search page only.
 
 ## 6. Loans (Cemşah — proposal)
 

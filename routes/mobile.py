@@ -226,6 +226,10 @@ def create_mobile_blueprint(accounts, availability, requests, catalog, loans, re
                     "item_id": str(row["item_id"]), "created_at": _json(row["created_at"]),
                     "owner": row["other_party_name"], "price": row["total_price"],
                     "status": row["status"], "expired": row["is_expired"],
+                    # Bulk rental: members of a request group are decided or withdrawn together.
+                    "group_id": str(row["group_id"]) if row["group_id"] is not None else None,
+                    "group_size": row["group_size"], "group_total": row["group_total"],
+                    "group_conflict": row["group_has_conflict"], "group_start": row["is_group_start"],
                     **_period(row["start_at"], row["end_at"]),
                 }
                 for row in page["items"]
@@ -403,6 +407,23 @@ def _loan_routes(api, requests, loans, reviews, notifications):
     def reject(rid):
         requests.reject(rid, _actor())
         return {"ok": True}
+
+    # Bulk rental: the same group transactions as the web routes /requests/groups/<id>/...
+    group_path = f"/requests/groups/<{_ID}:gid>"
+
+    @api.post(group_path + "/accept")
+    def accept_group(gid):
+        loan_ids, rejected = requests.accept_group(gid, _actor())
+        return {"loan_ids": [str(loan_id) for loan_id in loan_ids], "members": len(loan_ids),
+                "rejected": rejected}
+
+    @api.post(group_path + "/reject")
+    def reject_group(gid):
+        return {"members": requests.reject_group(gid, _actor())}
+
+    @api.post(group_path + "/withdraw")
+    def withdraw_group(gid):
+        return {"members": requests.withdraw_group(gid, _actor())}
 
     @api.get("/loans/overdue")
     def overdue():

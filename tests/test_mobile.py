@@ -214,6 +214,86 @@ class MobileTests(unittest.TestCase):
         self.login("admin")
         self.post(f"/admin/reviews/{review}/delete")
 
+    def test_request_group_actions(self):
+        """Bulk rental: a group sent from the web is shown, withdrawn, accepted and rejected as
+        a whole through the API; single-request actions refuse its members."""
+        item = int(self.search["item_id"])
+        free_item = self.db.execute(
+            """INSERT INTO public.item (owner_id, category_id, title, description, condition,
+                                        pickup_location, is_listed)
+               SELECT owner_id, category_id, 'Mobile test lamp', 'A lamp', 'good', 'ITÜ', TRUE
+               FROM public.item WHERE item_id = %s RETURNING item_id""", (item,)
+        ).fetchone()[0]
+        start, end = self.db.execute(
+            "SELECT start_at, end_at FROM public.availability_period WHERE item_id = %s", (item,)
+        ).fetchone()
+        # Both listings: the fixture's 10:00-12:00, and a touching 12:00-14:00 for the third group.
+        self.db.execute("INSERT INTO public.availability_period (item_id, start_at, end_at) VALUES (%s,%s,%s)",
+                        (free_item, start, end))
+        for item_id in (item, free_item):
+            self.db.execute("INSERT INTO public.availability_period (item_id, start_at, end_at) VALUES (%s,%s,%s)",
+                            (item_id, end, end + timedelta(hours=2)))
+
+        def send_group(start_time="10:00", end_time="12:00"):
+            self.login()
+            form = dict(self.period, start_time=start_time, end_time=end_time,
+                        csrf_token=self.headers["X-CSRF-Token"])
+            form["item_id"] = [str(item), str(free_item)]
+            result = self.client.post("/requests/groups", data=form)
+            self.assertEqual(result.status_code, 303)
+            rows = [r for r in self.get("/requests")["items"] if r["group_id"] and r["status"] == "pending"]
+            self.assertEqual(len(rows), 2)
+            return rows
+
+        # The list marks the group, its size, total and the row that carries its buttons.
+        rows = send_group()
+        self.assertEqual({r["group_id"] for r in rows}, {rows[0]["group_id"]})
+        self.assertEqual([r["group_size"] for r in rows], [2, 2])
+        self.assertEqual(rows[0]["group_total"], "7.00")
+        self.assertEqual(sorted(r["group_start"] for r in rows), [False, True])
+        group = "/requests/groups/" + rows[0]["group_id"]
+        member = "/requests/" + rows[0]["request_id"]
+
+        # Single actions refuse a member; other accounts cannot reach the group.
+        self.post(member + "/withdraw", 409)
+        self.login("owner")
+        self.post(member + "/accept", 409)
+        self.post(member + "/reject", 409)
+        self.post(group + "/withdraw", 404)
+        self.login("admin")
+        self.post(group + "/accept", 404)
+        self.login()
+        self.post(group + "/accept", 404)
+        self.assertEqual(self.post(group + "/withdraw")["members"], 2)
+        self.post(group + "/withdraw", 409)
+        self.assertEqual({r["status"] for r in self.get("/requests")["items"]}, {"withdrawn"})
+
+        # Accept all: one loan per listing and one notification for the group.
+        rows = send_group()
+        self.login("owner")
+        incoming = [r for r in self.get("/requests?direction=incoming")["items"] if r["status"] == "pending"]
+        self.assertEqual(len(incoming), 2)
+        self.assertFalse(any(r["group_conflict"] for r in incoming))
+        result = self.post("/requests/groups/" + rows[0]["group_id"] + "/accept")
+        self.assertEqual(result["members"], 2)
+        self.assertEqual(len(result["loan_ids"]), 2)
+        self.assertTrue(all(isinstance(loan_id, str) for loan_id in result["loan_ids"]))
+        for loan_id in result["loan_ids"]:
+            self.assertEqual(self.get("/loans/" + loan_id)["status"], "awaiting_pickup")
+        self.login()
+        notices = self.get("/notifications")["items"]
+        self.assertEqual([(n["kind"], n["group_size"]) for n in notices], [("accepted", 2)])
+
+        # Reject all, for a later period of the same two listings.
+        rows = send_group("12:00", "14:00")
+        self.login("owner")
+        self.assertEqual(self.post("/requests/groups/" + rows[0]["group_id"] + "/reject")["members"], 2)
+        self.login()
+        statuses = {r["request_id"]: r["status"] for r in self.get("/requests")["items"]}
+        self.assertEqual({statuses[r["request_id"]] for r in rows}, {"rejected"})
+        self.assertEqual([(n["kind"], n["group_size"]) for n in self.get("/notifications")["items"]][0],
+                         ("rejected", 2))
+
     def test_reject_and_cancel(self):
         for decision in ("reject", "accept"):
             self.login()
