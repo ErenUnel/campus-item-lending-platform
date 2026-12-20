@@ -268,16 +268,18 @@ class CatalogService:
             return True
 
     def remove_item(self, account_id, item_id):
+        """Remove a listing: (deleted, rejected).
+
+        A listing without requests is deleted. One with request history is kept (unlisted) for
+        that history, and its pending requests are rejected; rejected is how many."""
         with self.transaction() as repo:
             self._actor(repo, account_id, role="student", lock=True)
             self._owned_item(repo, item_id, account_id, lock=True)
             if repo.has_request_history(item_id):
-                # The listing is kept for its history; requests still waiting are rejected.
                 repo.set_item_listed(item_id, False)
-                repo.reject_pending_requests(item_id)
-                return False
+                return False, repo.reject_pending_requests(item_id)
             repo.delete_item(item_id)
-            return True
+            return True, 0
 
     def save_category(self, account_id, category_id, form):
         with self.transaction() as repo:
@@ -302,9 +304,10 @@ class CatalogService:
                 raise CatalogError(409, "This category is used by listings. You can deactivate it.") from error
 
     def earnings(self, account_id, start=None, end=None):
-        """Earnings of the owner's paid listings: (rows per listing, total row).
+        """Earnings of the owner's paid listings: (rows per listing, rows per month, total row).
 
-        start and end are optional YYYY-MM-DD dates; only rentals starting in that range count."""
+        start and end are optional YYYY-MM-DD dates; only rentals starting in that range count.
+        Invalid dates raise CatalogError(400) before the database is used."""
         start_date = _optional_date(start)
         end_date = _optional_date(end)
         if start_date and end_date and end_date < start_date:
@@ -313,7 +316,19 @@ class CatalogService:
             self._actor(repo, account_id)
             rows = repo.earnings(account_id, start_date, end_date)
         # GROUPING SETS always returns the total row last, also when there are no requests.
-        return rows[:-1], rows[-1]
+        return ([row for row in rows if row["is_item"]],
+                [row for row in rows if row["is_month"]],
+                rows[-1])
+
+    def item_earnings(self, account_id, item_id):
+        """Totals of one listing for its owner (the total row of earnings), or None for anyone
+        else. Used on the listing page."""
+        with self.transaction() as repo:
+            self._actor(repo, account_id)
+            item = repo.item(item_id)
+            if item is None or item["owner_id"] != account_id:
+                return None
+            return repo.earnings(account_id, item_id=item_id)[-1]
 
     def demand(self, account_id, start, end):
         with self.transaction() as repo:

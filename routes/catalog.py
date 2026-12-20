@@ -99,16 +99,27 @@ def create_catalog_blueprint(service, account_id_reader):
     def earnings():
         start = request.args.get("start_date", "")
         end = request.args.get("end_date", "")
-        rows, total = service.earnings(g.catalog_actor_id, start, end)
+        try:
+            rows, months, total = service.earnings(g.catalog_actor_id, start, end)
+            error, status = None, 200
+        except CatalogError as invalid:
+            if invalid.status != 400:
+                raise
+            # Show the message next to the date fields, with the totals for all dates.
+            rows, months, total = service.earnings(g.catalog_actor_id)
+            error, status = str(invalid), 400
         return render_template(
-            "catalog/earnings.html", rows=rows, total=total, start=start, end=end
-        )
+            "catalog/earnings.html", rows=rows, months=months, total=total,
+            start=start, end=end, error=error,
+        ), status
 
     @blueprint.get(_ITEM)
     def item(item_id):
         item, owner, admin, visible = service.item_detail(g.catalog_actor_id, item_id)
+        earnings = service.item_earnings(g.catalog_actor_id, item_id) if owner else None
         return render_template(
-            "catalog/item.html", item=item, owner=owner, admin=admin, visible=visible
+            "catalog/item.html", item=item, owner=owner, admin=admin, visible=visible,
+            earnings=earnings,
         )
 
     def render_form(item_id, values=None, errors=None):
@@ -164,12 +175,15 @@ def create_catalog_blueprint(service, account_id_reader):
 
     @blueprint.post(_ITEM + "/delete")
     def delete_item(item_id):
-        deleted = service.remove_item(g.catalog_actor_id, item_id)
-        flash(
-            "Listing deleted." if deleted
-            else "Listing removed. Its request history was kept and pending requests were rejected.",
-            "success",
-        )
+        deleted, rejected = service.remove_item(g.catalog_actor_id, item_id)
+        if deleted:
+            message = "Listing deleted."
+        elif rejected:
+            message = (f"Listing removed. Its request history was kept and {rejected} pending "
+                       f"{'request was' if rejected == 1 else 'requests were'} rejected.")
+        else:
+            message = "Listing removed. Its request history was kept."
+        flash(message, "success")
         return redirect(url_for("catalog.my_items"), code=303)
 
     @blueprint.get("/admin/categories")
@@ -210,7 +224,15 @@ def create_catalog_blueprint(service, account_id_reader):
     def demand():
         start = request.args.get("start_date")
         end = request.args.get("end_date")
-        rows = service.demand(g.catalog_actor_id, start, end)
+        try:
+            rows = service.demand(g.catalog_actor_id, start, end)
+        except CatalogError as invalid:
+            if invalid.status != 400:
+                raise
+            # Show the message next to the date fields instead of a separate error page.
+            return render_template(
+                "catalog/demand.html", rows=None, start=start, end=end, error=str(invalid)
+            ), 400
         return render_template("catalog/demand.html", rows=rows, start=start, end=end)
 
     return blueprint

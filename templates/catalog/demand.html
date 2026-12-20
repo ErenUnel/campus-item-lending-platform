@@ -4,8 +4,9 @@
 <h1>Category demand</h1>
 <form class="stacked-form" method="get" action="{{ url_for('catalog.demand') }}">
     <p>Counts requests submitted during the selected dates (Istanbul time) for items currently visible in the catalog. The acceptance rate is the share of all these requests that were accepted.</p>
-    <label class="field">Start date <input type="date" name="start_date" value="{{ start or '' }}" required></label>
-    <label class="field">End date <input type="date" name="end_date" value="{{ end or '' }}" required></label>
+    <label class="field{{ ' has-error' if error }}">Start date <input type="date" name="start_date" value="{{ start or '' }}" required{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
+    <label class="field{{ ' has-error' if error }}">End date <input type="date" name="end_date" value="{{ end or '' }}" required{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
+    {% if error %}<p id="error-dates" class="field-error" role="alert">{{ error }}</p>{% endif %}
     <button type="submit">Run report</button>
 </form>
 {% if rows is not none %}

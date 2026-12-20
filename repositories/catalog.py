@@ -239,7 +239,12 @@ class CatalogRepository:
 
     def pending_request_count(self, item_id):
         return self._fetch(
-            "SELECT COUNT(*) AS pending FROM public.borrow_request WHERE item_id = %s AND status = 'pending'",
+            # Only requests the owner can still accept (their period has not ended), as on
+            # My listings.
+            """
+            SELECT COUNT(*) AS pending FROM public.borrow_request
+            WHERE item_id = %s AND status = 'pending' AND end_at > statement_timestamp()
+            """,
             (item_id,),
         )["pending"]
 
@@ -252,52 +257,69 @@ class CatalogRepository:
     def delete_item(self, item_id):
         self.connection.execute("DELETE FROM public.item WHERE item_id = %s", (item_id,))
 
-    def earnings(self, owner_id, start_date=None, end_date=None):
-        """Paid requests for the owner's listings, per listing plus one total row.
-
-        start_date and end_date (inclusive Istanbul dates, each optional) keep only the
-        rentals that start in that range, like Q-02 does for the date a request was sent.
+    def earnings(self, owner_id, start_date=None, end_date=None, item_id=None):
+        """Paid requests for the owner's listings, in one aggregate with three grouping sets:
+        one row per listing (is_item), one row per month (is_month) and the total row.
 
         Payment is settled at pickup, so a request counts as earned once its loan is picked up
-        (active, return reported or completed), as booked while the loan awaits pickup, and as
-        pending while the owner can still decide it. A pending request whose period has ended
-        can no longer be accepted (services.borrow_requests), so it is left out, like rejected
-        and withdrawn requests, cancelled loans and free requests (total_price NULL).
-        The total row has is_total = TRUE.
+        (active, return reported or completed), as booked while its loan awaits pickup, and as
+        pending while the owner can still decide it. Requests and loans whose period has ended
+        before that step happened can no longer be accepted or picked up
+        (services.borrow_requests, services.loans), so they are left out, like rejected and
+        withdrawn requests, cancelled loans and free requests (total_price NULL).
+
+        A month is the Istanbul calendar month in which the rental starts. start_date and
+        end_date (inclusive Istanbul dates, each optional) keep only rentals that start in that
+        range, and item_id keeps one listing. Rows come in the order: listings (highest
+        earnings first), months (oldest first), and always the total row last, also when
+        nothing matches.
         """
         return self._fetch(
             """
+            WITH paid AS (
+                SELECT
+                    i.item_id,
+                    i.title,
+                    date_trunc('month', br.start_at AT TIME ZONE 'Europe/Istanbul')::date AS month,
+                    br.total_price,
+                    CASE
+                        WHEN l.status IN ('active', 'return_reported', 'completed') THEN 'earned'
+                        WHEN l.status = 'awaiting_pickup'
+                             AND br.end_at > statement_timestamp() THEN 'booked'
+                        WHEN br.status = 'pending'
+                             AND br.end_at > statement_timestamp() THEN 'pending'
+                    END AS state
+                FROM public.item AS i
+                JOIN public.borrow_request AS br ON br.item_id = i.item_id
+                LEFT JOIN public.loan AS l ON l.request_id = br.request_id
+                WHERE i.owner_id = %(owner_id)s
+                    AND br.total_price IS NOT NULL
+                    AND (%(item_id)s::bigint IS NULL OR i.item_id = %(item_id)s)
+                    AND (%(start_date)s::date IS NULL
+                         OR br.start_at >= (%(start_date)s::date::timestamp AT TIME ZONE 'Europe/Istanbul'))
+                    AND (%(end_date)s::date IS NULL
+                         OR br.start_at < ((%(end_date)s::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul'))
+            )
             SELECT
-                GROUPING(i.item_id) = 1 AS is_total,
-                i.item_id,
-                i.title,
-                COUNT(*) FILTER (
-                    WHERE l.status IN ('active', 'return_reported', 'completed')
-                ) AS earned_count,
-                COALESCE(SUM(br.total_price) FILTER (
-                    WHERE l.status IN ('active', 'return_reported', 'completed')
-                ), 0) AS earned,
-                COUNT(*) FILTER (WHERE l.status = 'awaiting_pickup') AS booked_count,
-                COALESCE(SUM(br.total_price) FILTER (WHERE l.status = 'awaiting_pickup'), 0)
-                    AS booked,
-                COUNT(*) FILTER (WHERE br.status = 'pending') AS pending_count,
-                COALESCE(SUM(br.total_price) FILTER (WHERE br.status = 'pending'), 0) AS pending
-            FROM public.item AS i
-            JOIN public.borrow_request AS br ON br.item_id = i.item_id
-            LEFT JOIN public.loan AS l ON l.request_id = br.request_id
-            WHERE i.owner_id = %(owner_id)s
-                AND br.total_price IS NOT NULL
-                AND br.status IN ('pending', 'accepted')
-                AND l.status IS DISTINCT FROM 'cancelled'
-                AND (br.status <> 'pending' OR br.end_at > statement_timestamp())
-                AND (%(start_date)s::date IS NULL
-                     OR br.start_at >= (%(start_date)s::date::timestamp AT TIME ZONE 'Europe/Istanbul'))
-                AND (%(end_date)s::date IS NULL
-                     OR br.start_at < ((%(end_date)s::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul'))
-            GROUP BY GROUPING SETS ((i.item_id, i.title), ())
-            ORDER BY is_total, earned DESC, booked DESC, pending DESC, i.item_id DESC
+                GROUPING(item_id) = 0 AS is_item,
+                GROUPING(month) = 0 AS is_month,
+                item_id,
+                title,
+                month,
+                COUNT(*) FILTER (WHERE state = 'earned') AS earned_count,
+                COALESCE(SUM(total_price) FILTER (WHERE state = 'earned'), 0) AS earned,
+                COUNT(*) FILTER (WHERE state = 'booked') AS booked_count,
+                COALESCE(SUM(total_price) FILTER (WHERE state = 'booked'), 0) AS booked,
+                COUNT(*) FILTER (WHERE state = 'pending') AS pending_count,
+                COALESCE(SUM(total_price) FILTER (WHERE state = 'pending'), 0) AS pending
+            FROM paid
+            WHERE state IS NOT NULL
+            GROUP BY GROUPING SETS ((item_id, title), (month), ())
+            ORDER BY GROUPING(item_id), GROUPING(month), month,
+                     earned DESC, booked DESC, pending DESC, item_id DESC
             """,
-            {"owner_id": owner_id, "start_date": start_date, "end_date": end_date},
+            {"owner_id": owner_id, "start_date": start_date, "end_date": end_date,
+             "item_id": item_id},
             many=True,
         )
 

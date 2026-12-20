@@ -31,6 +31,17 @@
         <p class="muted">The total for your time period is shown before you send a request. Payment is settled with the owner at pickup.</p>
     {% endif %}
 </section>
+{% if earnings and (item.hourly_price is not none or earnings.earned or earnings.booked or earnings.pending) %}
+<section class="card" aria-labelledby="earnings-heading">
+    <h2 id="earnings-heading">Earnings from this listing</h2>
+    <dl class="loan-summary">
+        <div><dt>Earned</dt><dd>{{ earnings.earned | format_price }}</dd><dd class="muted">{{ earnings.earned_count }} picked-up {{ 'loan' if earnings.earned_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Booked</dt><dd>{{ earnings.booked | format_price }}</dd><dd class="muted">{{ earnings.booked_count }} {{ 'loan' if earnings.booked_count == 1 else 'loans' }} awaiting pickup</dd></div>
+        <div><dt>Pending</dt><dd>{{ earnings.pending | format_price }}</dd><dd class="muted">{{ earnings.pending_count }} {{ 'request' if earnings.pending_count == 1 else 'requests' }} to decide</dd></div>
+    </dl>
+    <p><a href="{{ url_for('catalog.earnings') }}">All earnings</a></p>
+</section>
+{% endif %}
 <div class="loan-actions">
     {% if owner and not admin %}
         <a href="{{ url_for('catalog.edit_item', item_id=item.item_id) }}">Edit listing</a>

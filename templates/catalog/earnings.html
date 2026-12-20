@@ -6,12 +6,13 @@
     <a href="{{ url_for('catalog.my_items') }}">My listings</a>
     <a href="{{ url_for('requests.index', direction='incoming') }}">Requests for my items</a>
 </p>
-<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup, so a loan counts as earned once it is picked up. Rejected and withdrawn requests, cancelled loans and pending requests whose period has passed are not counted.</p>
+<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup, so a loan counts as earned once it is picked up. Rejected and withdrawn requests, cancelled loans, and requests or loans whose period passed before they were accepted or picked up are not counted.</p>
 
 <form class="stacked-form" method="get" action="{{ url_for('catalog.earnings') }}">
     <p class="muted">Show only rentals that start in a date range. Leave a date empty to keep that side open.</p>
-    <label class="field">From <input type="date" name="start_date" value="{{ start }}"></label>
-    <label class="field">To <input type="date" name="end_date" value="{{ end }}"></label>
+    <label class="field{{ ' has-error' if error }}">From <input type="date" name="start_date" value="{{ start }}"{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
+    <label class="field{{ ' has-error' if error }}">To <input type="date" name="end_date" value="{{ end }}"{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
+    {% if error %}<p id="error-dates" class="field-error" role="alert">{{ error }} Showing all dates.</p>{% endif %}
     <p class="loan-actions">
         <button type="submit">Show</button>
         {% if start or end %}<a href="{{ url_for('catalog.earnings') }}">All dates</a>{% endif %}
@@ -40,7 +41,26 @@
     </tbody>
 </table>
 </div>
-{% elif start or end %}
+{% if months %}
+<h2>By month</h2>
+<p class="muted">The month in which each rental starts.</p>
+<div class="card table-scroll">
+<table>
+    <thead><tr><th scope="col">Month</th><th scope="col">Earned</th><th scope="col">Booked</th><th scope="col">Pending</th></tr></thead>
+    <tbody>
+    {% for row in months %}
+        <tr>
+            <th scope="row">{{ row.month.strftime('%B %Y') }}</th>
+            <td>{{ row.earned | format_price }} <span class="muted">({{ row.earned_count }})</span></td>
+            <td>{{ row.booked | format_price }} <span class="muted">({{ row.booked_count }})</span></td>
+            <td>{{ row.pending | format_price }} <span class="muted">({{ row.pending_count }})</span></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endif %}
+{% elif (start or end) and not error %}
 <p>No paid rentals of your listings start in this date range.</p>
 {% else %}
 <p>No paid requests for your listings yet. Set a price per hour on a listing to rent it out.</p>

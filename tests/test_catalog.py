@@ -125,6 +125,19 @@ class CatalogTests(unittest.TestCase):
         )
         return self.cur.fetchone()
 
+    def _past_request(self, item_id, hours, *, ended_days_ago=2):
+        """A request whose period is over: it can no longer be accepted or picked up."""
+        start_at = self.now - timedelta(days=ended_days_ago)
+        self.cur.execute(
+            """
+            INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at, created_at)
+            VALUES (%s, %s, %s, %s, %s) RETURNING request_id
+            """,
+            (item_id, self.borrower, start_at, start_at + timedelta(hours=hours),
+             start_at - timedelta(days=1)),
+        )
+        return self.cur.fetchone()[0]
+
     def _scalar(self, query, params=()):
         self.cur.execute(query, params)
         return self.cur.fetchone()[0]
@@ -417,15 +430,9 @@ class CatalogTests(unittest.TestCase):
         self._request(self.priced, 1, start_in_days=4)
         rejected, _ = self._request(self.priced, 4, start_in_days=5)
         cancelled, _ = self._request(self.priced, 7, start_in_days=6)
-        # A pending request whose period is over: it can no longer be accepted.
-        self.cur.execute(
-            """
-            INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at, created_at)
-            VALUES (%s, %s, %s, %s, %s)
-            """,
-            (self.priced, self.borrower, self.now - timedelta(days=2),
-             self.now - timedelta(days=2) + timedelta(hours=8), self.now - timedelta(days=3)),
-        )
+        # Pending 8 h whose period is over, and an accepted 9 h loan never picked up in time.
+        self._past_request(self.priced, 8)
+        self._decided(self._past_request(self.priced, 9, ended_days_ago=3), "accepted", "awaiting_pickup")
         self._decided(completed, "accepted", "completed")
         self._decided(active, "accepted", "active")
         self._decided(awaiting, "accepted", "awaiting_pickup")
@@ -442,7 +449,8 @@ class CatalogTests(unittest.TestCase):
         for text in ("₺50.00", "₺60.00", "₺10.00", "2 picked-up loans", "1 loan awaiting pickup",
                      "1 request to decide", "Zz Priced Microscope"):
             self.assertIn(text, page)
-        for text in ("₺40.00", "₺70.00", "₺80.00", "₺90.00", "Zz Free Ruler", "Zz Other Owner Tent"):
+        for text in ("₺40.00", "₺70.00", "₺80.00", "₺90.00", "₺150.00", "Zz Free Ruler",
+                     "Zz Other Owner Tent"):
             self.assertNotIn(text, page)
 
         # My listings counts only the requests the owner can still decide.
@@ -480,7 +488,54 @@ class CatalogTests(unittest.TestCase):
         self._as(self.owner)
         for query in ("start_date=2026-13-01", "start_date=20261221", "end_date=x' OR 1=1--",
                       "start_date=2026-12-10&end_date=2026-12-01"):
-            self.assertEqual(self._get("/items/earnings?" + query).status_code, 400, query)
+            response = self._get("/items/earnings?" + query)
+            self.assertEqual(response.status_code, 400, query)
+            # The message is shown next to the date fields, on the earnings page itself.
+            page = response.get_data(as_text=True)
+            self.assertIn('id="error-dates"', page)
+            self.assertIn("Showing all dates.", page)
+            self.assertIn("<dt>Earned</dt>", page)
+
+    def test_category_demand_shows_date_errors_on_its_form(self):
+        self._as(self.admin)
+        response = self._get("/admin/category-demand?start_date=2026-12-10&end_date=2026-12-01")
+        self.assertEqual(response.status_code, 400)
+        page = response.get_data(as_text=True)
+        self.assertIn("The end date must be on or after the start date.", page)
+        self.assertIn('name="start_date" value="2026-12-10"', page)
+
+    def test_earnings_by_month(self):
+        # ₺10/hour: picked-up loans starting in two different months, pending in the second.
+        first, _ = self._request(self.priced, 2, start_in_days=2)
+        second, _ = self._request(self.priced, 3, start_in_days=40)
+        self._request(self.priced, 1, start_in_days=41)
+        self._decided(first, "accepted", "completed")
+        self._decided(second, "accepted", "active")
+        istanbul = ZoneInfo("Europe/Istanbul")
+        month = lambda days: (self.now + timedelta(days=days)).astimezone(istanbul).strftime("%B %Y")
+
+        self._as(self.owner)
+        page = self._get("/items/earnings").get_data(as_text=True)
+        months = page[page.index("By month"):]
+        self.assertLess(months.index(month(2)), months.index(month(40)))
+        self.assertIn(f"{month(2)}</th>\n            <td>₺20.00", months)
+        self.assertIn(f"{month(40)}</th>\n            <td>₺30.00", months)
+        # The listing row and the total still sum both months.
+        self.assertIn("₺50.00", page)
+
+    def test_listing_page_shows_its_earnings_to_the_owner_only(self):
+        loan, _ = self._request(self.priced, 2, start_in_days=2)
+        self._decided(loan, "accepted", "completed")
+        self._request(self.priced, 1, start_in_days=3)
+        self._as(self.owner)
+        page = self._get(f"/items/{self.priced}").get_data(as_text=True)
+        self.assertIn("Earnings from this listing", page)
+        self.assertIn("₺20.00", page)
+        self.assertIn("1 request to decide", page)
+        self._as(self.borrower)
+        self.assertNotIn("Earnings from this listing", self._get(f"/items/{self.priced}").get_data(as_text=True))
+        self._as(self.admin)
+        self.assertNotIn("Earnings from this listing", self._get(f"/items/{self.priced}").get_data(as_text=True))
 
     def test_my_listings_show_pending_request_count(self):
         self._request(self.priced, 2, start_in_days=2)
@@ -531,6 +586,17 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self._statuses(self.priced), ["accepted", "rejected", "rejected"])
         self.assertEqual(self._rejection_notices(self.priced), 2)
         self.assertFalse(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (self.priced,)))
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("2 pending requests were rejected", page)
+
+    def test_removing_a_listing_without_pending_requests_says_nothing_was_rejected(self):
+        loan, _ = self._request(self.priced, 2, start_in_days=2)
+        self._decided(loan, "accepted", "completed")
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/delete")
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("Listing removed. Its request history was kept.", page)
+        self.assertNotIn("rejected", page)
 
     def test_admin_removal_rejects_pending_requests(self):
         self._request(self.priced, 1)
@@ -591,6 +657,14 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self._rejection_notices(self.priced), 0)
         page = self.client.get(response.headers["Location"]).get_data(as_text=True)
         self.assertIn("2 pending requests are still waiting", page)
+
+    def test_owner_unlist_does_not_count_requests_whose_period_is_over(self):
+        self._request(self.priced, 1, start_in_days=2)
+        self._past_request(self.priced, 2)
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/unlist")
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("1 pending request is still waiting", page)
 
 
 if __name__ == "__main__":
