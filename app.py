@@ -15,6 +15,7 @@ from repositories.accounts import AccountRepository
 from repositories.loans import LoanRepository
 from repositories.notifications import NotificationRepository
 from repositories.reviews import ReviewRepository
+from routes.mobile import create_mobile_blueprint
 from routes.accounts import create_account_blueprint
 from routes.loans import create_loan_blueprint, read_session_account_id
 from routes.availability import create_availability_blueprint
@@ -138,9 +139,15 @@ def create_app(
                 NotificationRepository(connection),
             )
 
+    catalog_service = CatalogService(repository_transaction(CatalogRepository))
+    request_service = BorrowRequestService(request_transaction)
     app.register_blueprint(
-        create_borrow_request_blueprint(
-            BorrowRequestService(request_transaction), availability_service, account_id_reader
+        create_borrow_request_blueprint(request_service, availability_service, account_id_reader)
+    )
+    app.register_blueprint(
+        create_mobile_blueprint(
+            account_service, availability_service, request_service, catalog_service,
+            service, review_service, notification_service,
         )
     )
 
@@ -157,7 +164,6 @@ def create_app(
         response.set_data(render_template("error.html", title=error.name, message=error.description))
         return response
 
-    catalog_service = CatalogService(repository_transaction(CatalogRepository))
     app.register_blueprint(create_catalog_blueprint(catalog_service, account_id_reader))
     app.add_template_global(app.view_functions.__contains__, "catalog_has_endpoint")
 
