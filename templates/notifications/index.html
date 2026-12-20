@@ -21,7 +21,7 @@
                 <li class="notification{% if not notification.is_read %} unread{% endif %}">
                     <p class="notification-text">
                         {% if not notification.is_read %}<span class="visually-hidden">Unread: </span>{% endif %}
-                        {{ notification_message(notification.kind, notification.item_title) }}
+                        {{ notification_message(notification.kind, notification.item_title, notification.group_size) }}
                     </p>
                     <p class="muted"><time datetime="{{ notification.created_at.isoformat() }}">{{ notification.created_local }}</time></p>
                     <div class="notification-actions">

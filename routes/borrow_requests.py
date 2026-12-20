@@ -8,6 +8,7 @@ from services.borrow_requests import RequestError, RequestValidationError
 
 _MAX_ID = 2**63 - 1
 _REQUEST_PATH = f"/<int(min=1,max={_MAX_ID}):request_id>"
+_GROUP_PATH = f"/groups/<int(min=1,max={_MAX_ID}):group_id>"
 _ERRORS = {
     "not_found": (404, "Not found"),
     "forbidden": (403, "Forbidden"),
@@ -86,6 +87,12 @@ def create_borrow_request_blueprint(
         flash(f"Your request for “{title}” has been sent to the owner.")
         return redirect(url_for("requests.index", direction="outgoing"), code=303)
 
+    @blueprint.post("/groups")
+    def submit_group():
+        titles = service.submit_group(g.request_actor_id, request.form)
+        flash(f"Your request for {len(titles)} listings ({', '.join(titles)}) has been sent to the owner.")
+        return redirect(url_for("requests.index", direction="outgoing"), code=303)
+
     @blueprint.post(_REQUEST_PATH + "/withdraw")
     def withdraw(request_id):
         service.withdraw(request_id, g.request_actor_id)
@@ -105,6 +112,28 @@ def create_borrow_request_blueprint(
     def reject(request_id):
         service.reject(request_id, g.request_actor_id)
         flash("Request rejected. The borrower has been notified.")
+        return back_to_list("incoming")
+
+    # ------------------------------------------------------------------ bulk rental groups
+    @blueprint.post(_GROUP_PATH + "/withdraw")
+    def withdraw_group(group_id):
+        count = service.withdraw_group(group_id, g.request_actor_id)
+        flash(f"Your request for {count} listings has been withdrawn.")
+        return back_to_list("outgoing")
+
+    @blueprint.post(_GROUP_PATH + "/accept")
+    def accept_group(group_id):
+        loan_ids, rejected = service.accept_group(group_id, g.request_actor_id)
+        message = f"Group accepted. {len(loan_ids)} loans are awaiting pickup."
+        if rejected:
+            message += f" {rejected} overlapping pending request(s) were rejected automatically."
+        flash(message)
+        return back_to_list("incoming")
+
+    @blueprint.post(_GROUP_PATH + "/reject")
+    def reject_group(group_id):
+        count = service.reject_group(group_id, g.request_actor_id)
+        flash(f"The request for {count} listings was rejected. The borrower has been notified.")
         return back_to_list("incoming")
 
     return blueprint

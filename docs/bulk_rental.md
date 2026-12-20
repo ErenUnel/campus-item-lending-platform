@@ -3,13 +3,15 @@
 Responsible member: İsmail Köylü (request side). Loan side: Cemşah Aksünger. Reviews and
 notifications: Muhammed Ahmet Sadi Kerimi.
 
-Status: **designed, not built in Milestone 4.** On 19 December 2026 İsmail proposed to keep bulk
-rental as a design. The remaining time before the code freeze (21 December, 18:00) is too short
-to build and test it on the request, loan and review sides together. The application, the
-migrations and the seeds therefore do not change. This document and the prototype are the
-design of the next step, and the final report describes bulk rental that way. The team confirms
-the decision by approving this pull request; see also the Milestone 4 plan in pull request #15.
-The questions at the end stay open for the implementation.
+Status (21 December 2026): **the request side is built** (Sections 2–5). The migration
+`supabase/migrations/20261221090000_add_request_groups.sql` adds the tables and triggers of the
+prototype; sending, withdrawing, accepting and rejecting a group, the lock set of Section 4.1 and
+one notification per group (Section 7) are in `services/borrow_requests.py`, and the tests are
+in `tests/test_request_groups.py`. Each listing of an accepted group gets its own loan and its
+own reviews, as for single requests. **Not built yet:** the group loan actions and group page
+(Section 6), one review per group (Section 7, reviews) and groups in the seed scripts
+(Section 8). On 19 December the team had decided to keep bulk rental as a design; on
+21 December İsmail built the request side before the code freeze.
 
 Revision of 19 December 2026, after Cemşah's review:
 
@@ -342,7 +344,7 @@ Notifications: no schema change.
 
 ## 9. Work Order
 
-Milestone 4 builds nothing (see Status). When bulk rental is built later, the work order is:
+Step 2 is done (see Status). The remaining steps:
 
 | Step | Who | What |
 |---|---|---|

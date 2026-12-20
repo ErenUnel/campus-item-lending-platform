@@ -1,8 +1,9 @@
-{% macro notification_message(kind, item_title) %}
+{% macro notification_message(kind, item_title, group_size=none) %}
+    {%- set others = '' if not group_size else ' and %d other listing%s' % (group_size - 1, '' if group_size == 2 else 's') -%}
     {%- if kind == 'accepted' -%}
-        Your request for <strong>{{ item_title }}</strong> was accepted.
+        Your request for <strong>{{ item_title }}</strong>{{ others }} was accepted.
     {%- elif kind == 'rejected' -%}
-        Your request for <strong>{{ item_title }}</strong> was rejected.
+        Your request for <strong>{{ item_title }}</strong>{{ others }} was rejected.
     {%- elif kind == 'pickup' -%}
         The owner confirmed that you picked up <strong>{{ item_title }}</strong>.
     {%- elif kind == 'return_reported' -%}
