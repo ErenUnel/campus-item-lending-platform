@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Earnings{% endblock %}
+{% block content %}
+<h1>Earnings</h1>
+<p class="loan-actions">
+    <a href="{{ url_for('catalog.my_items') }}">My listings</a>
+    <a href="{{ url_for('requests.index', direction='incoming') }}">Requests for my items</a>
+</p>
+<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup. Rejected and withdrawn requests and cancelled loans are not counted.</p>
+
+<dl class="loan-summary">
+        <div><dt>Earned</dt><dd>{{ total.earned | format_price }}</dd><dd class="muted">{{ total.earned_count }} completed {{ 'loan' if total.earned_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Booked</dt><dd>{{ total.booked | format_price }}</dd><dd class="muted">{{ total.booked_count }} open {{ 'loan' if total.booked_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Pending</dt><dd>{{ total.pending | format_price }}</dd><dd class="muted">{{ total.pending_count }} {{ 'request' if total.pending_count == 1 else 'requests' }} to decide</dd></div>
+</dl>
+
+{% if rows %}
+<div class="card table-scroll">
+<table>
+    <thead><tr><th scope="col">Listing</th><th scope="col">Earned</th><th scope="col">Booked</th><th scope="col">Pending</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+        <tr>
+            <th scope="row"><a href="{{ url_for('catalog.item', item_id=row.item_id) }}">{{ row.title }}</a></th>
+            <td>{{ row.earned | format_price }} <span class="muted">({{ row.earned_count }})</span></td>
+            <td>{{ row.booked | format_price }} <span class="muted">({{ row.booked_count }})</span></td>
+            <td>{{ row.pending | format_price }} <span class="muted">({{ row.pending_count }})</span></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p>No paid requests for your listings yet. Set a price per hour on a listing to rent it out.</p>
+{% endif %}
+{% endblock %}

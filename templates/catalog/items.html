@@ -12,6 +12,7 @@
         <a href="{{ url_for('catalog.demand') }}">Category demand</a>
     {% endif %}
     {% if own %}
+        <a href="{{ url_for('catalog.earnings') }}">Earnings</a>
         <a href="{{ url_for('catalog.items') }}">Browse items</a>
     {% else %}
         <a href="{{ url_for('catalog.categories') }}">Categories</a>

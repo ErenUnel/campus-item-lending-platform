@@ -95,6 +95,11 @@ def create_catalog_blueprint(service, account_id_reader):
     def my_items():
         return render_items(own=True)
 
+    @blueprint.get("/items/earnings")
+    def earnings():
+        rows, total = service.earnings(g.catalog_actor_id)
+        return render_template("catalog/earnings.html", rows=rows, total=total)
+
     @blueprint.get(_ITEM)
     def item(item_id):
         item, owner, admin, visible = service.item_detail(g.catalog_actor_id, item_id)

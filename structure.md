@@ -163,6 +163,7 @@ Owns `category` and `item`, FR-03 and FR-04, paid rentals (the price columns of
 | `GET /items/<item_id>` | A listing with its owner (linked to the owner's ratings) and its hourly and daily price with example totals. |
 | `GET /items/mine`, `GET /items/new`, `GET /items/<item_id>/edit` | View your listings and open the create or edit form. |
 | `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/unlist`, `POST /items/<item_id>/delete` | Create, edit, unlist, or remove an owned listing. Removing a listing with request history unlists it. The form takes an optional price per hour and per day. |
+| `GET /items/earnings` | The owner's earnings from paid requests: earned (completed loans), booked (loans awaiting pickup or out) and pending (requests to decide), as totals and per listing. One raw SQL aggregate with `SUM … FILTER` and `GROUPING SETS` (per listing and the total); rejected and withdrawn requests, cancelled loans and free requests are not counted. |
 | `POST /items/<item_id>/list` | The owner can publish an unlisted item again if its category is active and an administrator hasn't removed it. |
 | `GET /admin/categories`, `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Manage categories. Category deletion requires that no items reference it. |
 | `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator and prevent its owner from publishing it again. |

@@ -2,7 +2,7 @@
 
 BBF 302E Database Systems – Term Project (Fall 2026) · Team **AstonVilla**
 
-A Flask web application where university students lend and borrow items (calculators, textbooks, lab equipment, sports gear) free of charge. Owners list items with availability dates, borrowers send requests, and accepted requests become loans whose pickup and return are tracked. Users can review each other after a loan and receive in-app notifications; admins manage categories, accounts and overdue loans.
+A Flask web application where university students lend, borrow and rent items (calculators, textbooks, lab equipment, sports gear). A listing is free to borrow, or its owner sets an hourly price and an optional daily price; the database stores the total price of each request when it is sent, and owners see their earnings per listing. Payment is settled between the students at pickup. Owners list items with hourly availability windows, borrowers send requests for a time period, and accepted requests become loans whose pickup and return are tracked. Users can review each other after a loan and receive in-app notifications; admins manage categories, accounts and overdue loans.
 
 ## Tech stack
 - Python / Flask with Jinja templates
@@ -14,7 +14,7 @@ A Flask web application where university students lend and borrow items (calcula
 |---|---|---|---|
 | Cemşah Aksünger (Team Leader) | 150230067 | Loans, returns, consistency | loan, loan_event |
 | Eren Ünel | 150230083 | Accounts, authentication | account, contact_preference |
-| Mert Alma | 150230041 | Catalog, categories | category, item |
+| Mert Alma | 150230041 | Catalog, categories, paid rentals | category, item |
 | İsmail Köylü | 150230306 | Availability, requests | availability_period, borrow_request |
 | Muhammed Ahmet Sadi Kerimi | 150230319 | Reviews, notifications | review, notification |
 
