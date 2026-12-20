@@ -1,4 +1,4 @@
-# Bulk Rental — Design (Next Step)
+# Bulk Rental — Design (Request Side Built)
 
 Responsible member: İsmail Köylü (request side). Loan side: Cemşah Aksünger. Reviews and
 notifications: Muhammed Ahmet Sadi Kerimi.
