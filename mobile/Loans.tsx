@@ -38,7 +38,7 @@ export function Requests() {
           {item.expired && <Text style={s.body}>Süresi geçti</Text>}
           {item.conflict && <Text style={s.body}>Onaylanmış bir taleple çakışıyor.</Text>}
           {item.loan_id && <Link label="Ödünç detayları" to={'/loans/' + item.loan_id} />}
-          {item.status === 'pending' && (incoming ? <>
+          {item.group_id ? <GroupActions item={item} incoming={incoming} /> : item.status === 'pending' && (incoming ? <>
             {!item.expired && !item.conflict && <Action primary label="Kabul et" path={path + '/accept'}
               warning={item.title + ' için çakışan diğer talepler otomatik reddedilecek.'}
               dest={r => '/loans/' + r.loan_id} message="Talep kabul edildi." />}
@@ -48,6 +48,26 @@ export function Requests() {
       })}
       <Pages data={data} />
     </>}</Resource>
+  </>;
+}
+
+// Bulk rental: a group is decided or withdrawn as a whole, with the buttons on its first row.
+function GroupActions({ item, incoming }: { item: Sent; incoming: boolean }) {
+  const path = '/requests/groups/' + item.group_id;
+  const size = item.group_size ?? 0;
+  return <>
+    <Text style={s.badge}>{size} ilanlık grup · toplam {money(item.group_total)}</Text>
+    {item.status === 'pending' && (!item.group_start ?
+      <Text style={s.body}>Bu talep bir grubun parçası. Grubun işlemleri grubun ilk talebinde.</Text> :
+      incoming ? <>
+        {item.group_conflict && <Text style={s.body}>Gruptaki bir ilan onaylanmış bir taleple çakışıyor.</Text>}
+        {!item.expired && !item.group_conflict && <Action primary label={'Hepsini kabul et (' + size + ')'}
+          path={path + '/accept'} message={size + ' talep kabul edildi. Her ilan için ödünç açıldı.'}
+          warning={item.owner + ' · ' + size + ' ilan birlikte kabul edilecek. Çakışan diğer talepler otomatik reddedilecek.'} />}
+        <Action label={'Hepsini reddet (' + size + ')'} path={path + '/reject'}
+          message={size + ' talep reddedildi.'} warning={item.owner + ' · ' + size + ' ilan birlikte reddedilecek.'} />
+      </> : <Action label={'Hepsini geri çek (' + size + ')'} path={path + '/withdraw'}
+        message={size + ' talep geri çekildi.'} warning={size + ' ilan · ' + range(item)} />)}
   </>;
 }
 
