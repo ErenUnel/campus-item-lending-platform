@@ -9,7 +9,7 @@ type Late = { loan_id: string; item_title: string; lender_name: string; borrower
   lender_id: string; borrower_id: string; status: string; end_at: string; overdue_minutes: number;
   last_action: string; last_action_at: string | null };
 type Timeline = HistoryRow & { owner_id: string; borrower_id: string; pickup_in_window: boolean;
-  other_party_email: string | null; total_price: string | null; is_expired: boolean;
+  other_party_email: string | null; other_party_phone: string | null; total_price: string | null; is_expired: boolean;
   actions: string[]; events: { event_id: string; actor_id: string; occurred_at: string; to_status: string }[] };
 
 export function Requests() {
@@ -121,7 +121,7 @@ export function Loan() {
       <Text style={s.price}>{money(loan.total_price)}{loan.total_price && ' · Teslimde ödenir'}</Text>
       <Link label={loan.other_party_name + ' · Puanlar'} to={'/accounts/' + loan.other_party_id + '/ratings'} />
       {['awaiting_pickup', 'active', 'return_reported'].includes(loan.status) &&
-        <Text selectable style={s.body}>{loan.other_party_email ?? 'Teslim noktasında buluşun.'}</Text>}
+        <Text selectable style={s.body}>{loan.other_party_email ?? loan.other_party_phone ?? 'Teslim noktasında buluşun.'}</Text>}
       {loan.status === 'awaiting_pickup' && !loan.pickup_in_window &&
         <Text style={s.body}>{loan.is_expired ? 'Teslim süresi geçti.' : 'Teslim başlangıcı · ' + stamp(loan.start_at)}</Text>}
     </View>

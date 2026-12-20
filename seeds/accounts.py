@@ -42,6 +42,12 @@ ENTRY_YEARS = (20, 21, 22, 23, 24, 25)
 ADMIN_COUNT = 3
 CLOSED_EVERY = 25  # every 25th student account is closed (8 of 200)
 CONTACT_METHODS = ("campus_email", "at_pickup")
+PHONE_EVERY = 4  # every 4th account shares a phone number instead (no extra random draws)
+
+
+def sample_phone_number(student_no):
+    """A fictional Turkish mobile number (+90 500 …) derived from the student number."""
+    return f"+90500{student_no[-7:]}"
 _ASCII = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
 
 
@@ -74,7 +80,14 @@ def build_accounts(count, rng):
         email = f"{email_local_part(last_name, entry_year, emails)}@itu.edu.tr"
         role = "admin" if index < ADMIN_COUNT else "student"
         is_active = role == "admin" or (index + 1) % CLOSED_EVERY != 0
-        rows.append((student_no, email, full_name, role, is_active, rng.choice(CONTACT_METHODS)))
+        # The random draw is kept for every account, so the generated data (names, numbers,
+        # e-mails) stays the same as before the phone option was added.
+        contact_method = rng.choice(CONTACT_METHODS)
+        phone_number = None
+        # Closed accounts have no number: closing an account removes it.
+        if is_active and (index + 1) % PHONE_EVERY == 0:
+            contact_method, phone_number = "phone", sample_phone_number(student_no)
+        rows.append((student_no, email, full_name, role, is_active, contact_method, phone_number))
     return rows
 
 
@@ -85,7 +98,7 @@ def seed_accounts(connection, rows, password):
         cursor.execute("SELECT EXISTS (SELECT 1 FROM public.account)")
         if cursor.fetchone()[0]:
             raise ValueError("The account table already has rows. Use an empty schema.")
-        for student_no, email, full_name, role, is_active, contact_method in rows:
+        for student_no, email, full_name, role, is_active, contact_method, phone_number in rows:
             cursor.execute(
                 """
                 INSERT INTO public.account
@@ -97,8 +110,11 @@ def seed_accounts(connection, rows, password):
             )
             account_id = cursor.fetchone()[0]
             cursor.execute(
-                "INSERT INTO public.contact_preference (account_id, contact_method) VALUES (%s, %s)",
-                (account_id, contact_method),
+                """
+                INSERT INTO public.contact_preference (account_id, contact_method, phone_number)
+                VALUES (%s, %s, %s)
+                """,
+                (account_id, contact_method, phone_number),
             )
         cursor.execute(
             """

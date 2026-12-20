@@ -9,6 +9,7 @@
     <dl class="loan-summary">
         <div><dt>Student number</dt><dd>{{ account.student_no }}</dd></div>
         <div><dt>E-mail</dt><dd>{{ account.email }}</dd></div>
+        {% if account.phone_number %}<div><dt>Shared phone</dt><dd>{{ account.phone_number }}</dd></div>{% endif %}
         <div><dt>Role</dt><dd>{{ 'Administrator' if account.role == 'admin' else 'Student' }}</dd></div>
     </dl>
 

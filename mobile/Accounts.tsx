@@ -8,7 +8,9 @@ const email: Field = { key: 'email', label: 'İTÜ e-posta adresi', hint: 'adın
 const password: Field = { key: 'password', label: 'Şifre', kind: 'password' };
 const name: Field = { key: 'full_name', label: 'Ad soyad' };
 const contact: Field = { key: 'contact_method', label: 'İletişim tercihi', initial: 'at_pickup',
-  options: { at_pickup: 'Teslim noktasında buluş', campus_email: 'İTÜ e-postamı paylaş' } };
+  options: { at_pickup: 'Teslim noktasında buluş', campus_email: 'İTÜ e-postamı paylaş', phone: 'Telefonumu paylaş' } };
+// Needed only for "phone"; the other participant sees it only while a loan is open.
+const phone: Field = { key: 'phone_number', label: 'Telefon numarası (telefonu seçersen)', hint: '0532 123 45 67', kind: 'phone' };
 
 export function Auth() {
   const { user, route, go, submit } = useApp();
@@ -25,7 +27,7 @@ export function Auth() {
   if (route.path === '/register') return <>
     <Text style={s.title}>Hesap oluştur</Text>
     <Form fields={[name, { key: 'student_no', label: 'Öğrenci numarası', kind: 'number' }, email,
-      { ...password, hint: 'En az 8 karakter' }, { ...password, key: 'password_confirm', label: 'Şifre tekrarı' }, contact]}
+      { ...password, hint: 'En az 8 karakter' }, { ...password, key: 'password_confirm', label: 'Şifre tekrarı' }, contact, phone]}
       label="Kod gönder" send={values => submit('/register', values)} />
     <Link label="Girişe dön" to="/login" />
   </>;
@@ -39,7 +41,7 @@ export function Auth() {
 }
 
 type Account = { account_id: string; email: string; student_no: string; full_name: string;
-  role: string; is_active: boolean; has_history: boolean; contact_method: string };
+  role: string; is_active: boolean; has_history: boolean; contact_method: string; phone_number: string | null };
 
 export function Menu() {
   const { user } = useApp();
@@ -73,7 +75,7 @@ export function Profile() {
   return <Resource<Account>>{a => <>
     <Text style={s.title}>Profilim</Text>
     <Text style={s.body}>{a.email} · {a.student_no}</Text>
-    <Form fields={[name, contact]} initial={a} label="Kaydet"
+    <Form fields={[name, contact, phone]} initial={a} label="Kaydet"
       send={data => submit('/account/edit', data)} />
     <Form folded="Hesabımı kapat" fields={[password]} label="Hesabı kapat"
       send={data => confirm('Hesabı kapat', 'İlanların yayından kalkacak ve bekleyen talepler kapanacak. Geçmişin korunacak.',

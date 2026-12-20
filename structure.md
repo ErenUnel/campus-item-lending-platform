@@ -71,7 +71,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 
 | Owner | Python module names | Query file | Migration file |
 |---|---|---|---|
-| Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
+| Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql`, `20261209100000_add_email_verification.sql`, `20261221120000_add_phone_contact_preference.sql` |
 | Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql`, `20261211100000_add_hourly_price.sql` |
 | İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
@@ -102,14 +102,16 @@ references `account`. A deferred constraint trigger checks at commit that every 
 contact preference, so registration inserts both rows in one transaction.
 `20261209100000_add_email_verification.sql` (after the other migrations) adds e-mail
 verification and allows re-registration; see "Registration and e-mail verification" below.
+`20261221120000_add_phone_contact_preference.sql` (after the request group migration) adds the
+phone number as a third contact method; see "Phone number as contact method" below.
 
 | Method and route | Operation |
 |---|---|
 | `GET /` | Redirect to the profile when signed in, otherwise to the sign-in page |
-| `GET /auth/register`, `POST /auth/register` | Register with student number, `@itu.edu.tr` e-mail, name, password and contact method; e-mails a 6-digit code |
+| `GET /auth/register`, `POST /auth/register` | Register with student number, `@itu.edu.tr` e-mail, name, password and contact method (and phone number if it is shared); e-mails a 6-digit code |
 | `GET /auth/verify`, `POST /auth/verify`, `POST /auth/verify/resend` | Enter the code to create the account and sign in; send a new code |
 | `GET /auth/login`, `POST /auth/login`, `POST /auth/logout` | Sign in with e-mail and password (closed accounts are refused) and sign out |
-| `GET /account`, `POST /account/edit` | View the profile; change the name and contact method |
+| `GET /account`, `POST /account/edit` | View the profile; change the name, contact method and shared phone number |
 | `POST /account/close` | Close the account after password confirmation (rules below) |
 | `GET /account/history` | Lending and borrowing history in one list (Q-01) |
 | `GET /admin/accounts?status=all\|active\|inactive` | Administrators list accounts |
@@ -140,11 +142,27 @@ Registration and e-mail verification (TA feedback on FR-01):
 For other features:
 
 - `g.current_account` (and `current_account` in every template) is the signed-in active
-  account with `account_id`, `full_name`, `role`, `email` and `contact_method`, or `None`. It
+  account with `account_id`, `full_name`, `role`, `email`, `contact_method` and `phone_number`, or `None`. It
   is loaded before every request; a session whose account was closed or deleted is cleared,
   so the other blueprints treat it as signed out.
 - The loan page shows the other participant. While the loan is open, their e-mail is shown
-  only if their contact method is `campus_email`; otherwise they meet at the pickup location.
+  only if their contact method is `campus_email` and their phone number only if it is `phone`;
+  otherwise they meet at the pickup location.
+
+Phone number as contact method:
+
+- `contact_method` is `at_pickup`, `campus_email` or `phone`. `contact_preference.phone_number`
+  (and the same column of `pending_registration`) holds the number in E.164 form, e.g.
+  `+905321234567`. A CHECK constraint requires a number exactly when the method is `phone`, so
+  choosing another method removes the number; another CHECK enforces the format.
+- The forms accept `0532 123 45 67`, `532 123 45 67`, `+90 532 123 45 67` or `0090…` (spaces,
+  dashes, dots and brackets are ignored) and store the E.164 form.
+- The number is personal data: it is shown only to the other participant of an open loan (web
+  loan page and the mobile loan screen), and closing or deactivating the account removes it
+  (the method becomes `at_pickup`).
+- `seeds/accounts.py` gives every 4th sample account a fictional `+90500…` number without extra
+  random draws, so the other generated values stay the same; in `seeds/demo_data.py` Deniz
+  shares a phone number. Tests: `tests/test_phone_contact.py`.
 - Passwords are stored with `werkzeug.security.generate_password_hash` (salted scrypt).
 - Registration always creates students. Make the first administrator in SQL:
   `UPDATE public.account SET role = 'admin' WHERE email = '…@itu.edu.tr' AND is_active;`

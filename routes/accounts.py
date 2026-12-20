@@ -79,6 +79,7 @@ def create_account_blueprint(service, account_id_reader=read_session_account_id)
         values = values or {
             "full_name": account["full_name"],
             "contact_method": account["contact_method"],
+            "phone_number": account["phone_number"],
         }
         return render_template(
             "accounts/profile.html",
