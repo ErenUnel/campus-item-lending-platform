@@ -177,25 +177,58 @@ class CatalogRepository:
         )
 
     def reject_pending_requests(self, item_id):
-        """Reject the pending requests of a removed listing and notify each borrower.
+        """Reject the pending requests of a removed listing and notify the borrowers.
 
-        Runs while the caller holds the item lock, so no request can be accepted meanwhile.
+        A request group is decided as a whole (docs/bulk_rental.md), so the pending partners of
+        the listing's group requests are rejected too, even though they belong to other
+        listings. Runs while the caller holds the item lock. The requests are locked in
+        request_id order first, like every other decision, so this cannot deadlock with an
+        acceptance. One notification is sent per group and one per single request, attached
+        to the lowest request_id (as services.notifications.notify_request_decisions does).
         Returns the number of rejected requests."""
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT br.request_id
+                FROM public.borrow_request AS br
+                WHERE br.status = 'pending'
+                    AND (br.item_id = %(item_id)s
+                         OR br.request_id IN (
+                             SELECT partner.request_id
+                             FROM public.borrow_request AS own
+                             JOIN public.request_group_member AS gm ON gm.request_id = own.request_id
+                             JOIN public.request_group_member AS partner ON partner.group_id = gm.group_id
+                             WHERE own.item_id = %(item_id)s AND own.status = 'pending'))
+                ORDER BY br.request_id
+                FOR UPDATE OF br
+                """,
+                {"item_id": item_id},
+            )
+            request_ids = [row[0] for row in cursor.fetchall()]
+        if not request_ids:
+            return 0
+        # One statement, so every member of a group gets the same decision time (group rule 3).
         return self._fetch(
             """
             WITH rejected AS (
-                UPDATE public.borrow_request
+                UPDATE public.borrow_request AS br
                 SET status = 'rejected', decided_at = statement_timestamp()
-                WHERE item_id = %s AND status = 'pending'
-                RETURNING request_id, borrower_id, decided_at
+                WHERE br.request_id = ANY(%(request_ids)s) AND br.status = 'pending'
+                RETURNING br.request_id, br.borrower_id, br.decided_at,
+                    (SELECT gm.group_id FROM public.request_group_member AS gm
+                     WHERE gm.request_id = br.request_id) AS group_id
             ), notified AS (
                 INSERT INTO public.notification (recipient_id, request_id, kind, created_at)
-                SELECT borrower_id, request_id, 'rejected', decided_at FROM rejected
+                SELECT DISTINCT ON (group_id IS NULL, COALESCE(group_id, request_id))
+                    borrower_id, request_id, 'rejected', decided_at
+                FROM rejected
+                ORDER BY group_id IS NULL, COALESCE(group_id, request_id), request_id
                 RETURNING 1
             )
-            SELECT COUNT(*) AS rejected_count FROM notified
+            SELECT (SELECT COUNT(*) FROM rejected) AS rejected_count,
+                   (SELECT COUNT(*) FROM notified) AS notified_count
             """,
-            (item_id,),
+            {"request_ids": request_ids},
         )["rejected_count"]
 
     def pending_request_count(self, item_id):

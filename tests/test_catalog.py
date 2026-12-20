@@ -482,6 +482,45 @@ class CatalogTests(unittest.TestCase):
         page = self.client.get(response.headers["Location"]).get_data(as_text=True)
         self.assertIn("1 pending request was rejected", page)
 
+    def test_removing_a_listing_rejects_its_whole_request_group(self):
+        # A pending group of two listings of the owner, plus a single request for the first.
+        partner_item = self._item("Zz Group Partner Lamp", "good", price=Decimal("4.00"))
+        start_at = self.now + timedelta(days=3)
+        members = []
+        for item_id in (self.priced, partner_item):
+            self.cur.execute(
+                """
+                INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at)
+                VALUES (%s, %s, %s, %s) RETURNING request_id
+                """,
+                (item_id, self.borrower, start_at, start_at + timedelta(hours=2)),
+            )
+            members.append(self.cur.fetchone()[0])
+        self.cur.execute("INSERT INTO public.request_group DEFAULT VALUES RETURNING group_id")
+        group_id = self.cur.fetchone()[0]
+        for request_id in members:
+            self.cur.execute(
+                "INSERT INTO public.request_group_member (group_id, request_id) VALUES (%s, %s)",
+                (group_id, request_id),
+            )
+        single, _ = self._request(self.priced, 1, start_in_days=5)
+
+        self._as(self.owner)
+        self.assertEqual(self._post(f"/items/{self.priced}/delete").status_code, 303)
+        # The group rules are deferred to commit; check them now.
+        self.cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.cur.execute(
+            "SELECT request_id, status FROM public.borrow_request WHERE request_id = ANY(%s)",
+            (members + [single],),
+        )
+        self.assertEqual({status for _, status in self.cur.fetchall()}, {"rejected"})
+        # One notification for the group (on its first request) and one for the single request.
+        self.cur.execute(
+            "SELECT request_id FROM public.notification WHERE kind = 'rejected' AND request_id = ANY(%s)",
+            (members + [single],),
+        )
+        self.assertEqual(sorted(row[0] for row in self.cur.fetchall()), sorted([min(members), single]))
+
     def test_owner_unlist_keeps_pending_requests_and_says_so(self):
         self._request(self.priced, 1, start_in_days=2)
         self._request(self.priced, 2, start_in_days=3)
