@@ -59,7 +59,7 @@ button.secondary { color: #7d2828; background: #fff; border-color: #a86363; }
 .timeline li { padding: 0.45rem 0; }
 .timeline time { margin-inline-start: 0.25rem; }
 
-.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 0.5rem; }
+.table-scroll { position: relative; overflow-x: auto; border: 1px solid var(--border); border-radius: 0.5rem; }
 table { border-collapse: collapse; width: 100%; background: #fff; }
 th, td { text-align: left; vertical-align: top; padding: 0.75rem; }
 thead { background: #e8f1ef; }
