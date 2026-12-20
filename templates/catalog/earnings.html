@@ -8,15 +8,15 @@
 </p>
 <p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup, so a loan counts as earned once it is picked up. Rejected and withdrawn requests, cancelled loans, and requests or loans whose period passed before they were accepted or picked up are not counted.</p>
 
-<form class="stacked-form" method="get" action="{{ url_for('catalog.earnings') }}">
-    <p class="muted">Show only rentals that start in a date range. Leave a date empty to keep that side open.</p>
+<form class="date-filter" method="get" action="{{ url_for('catalog.earnings') }}" aria-describedby="date-filter-hint">
+    <p id="date-filter-hint" class="muted">Show only rentals that start in a date range. Leave a date empty to keep that side open.</p>
     <label class="field{{ ' has-error' if error }}">From <input type="date" name="start_date" value="{{ start }}"{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
     <label class="field{{ ' has-error' if error }}">To <input type="date" name="end_date" value="{{ end }}"{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
-    {% if error %}<p id="error-dates" class="field-error" role="alert">{{ error }} Showing all dates.</p>{% endif %}
-    <p class="loan-actions">
+    <span class="date-filter-actions">
         <button type="submit">Show</button>
         {% if start or end %}<a href="{{ url_for('catalog.earnings') }}">All dates</a>{% endif %}
-    </p>
+    </span>
+    {% if error %}<p id="error-dates" class="field-error" role="alert">{{ error }} Showing all dates.</p>{% endif %}
 </form>
 
 <dl class="loan-summary">
