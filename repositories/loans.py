@@ -31,6 +31,10 @@ class LoanRepository:
                    CASE WHEN cp.contact_method = 'campus_email'
                              AND l.status IN ('awaiting_pickup', 'active', 'return_reported')
                         THEN other.email END AS other_party_email,
+                   -- The same rule for a phone number.
+                   CASE WHEN cp.contact_method = 'phone'
+                             AND l.status IN ('awaiting_pickup', 'active', 'return_reported')
+                        THEN cp.phone_number END AS other_party_phone,
                    COALESCE(
                        (
                            SELECT jsonb_agg(to_jsonb(e) ORDER BY e.occurred_at, e.event_id)

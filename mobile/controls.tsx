@@ -60,7 +60,7 @@ export function Action({ label, path, data, dest, warning, primary, message }: {
 
 export type Field = {
   key: string; label: string; hint?: string; options?: Values; initial?: string;
-  kind?: 'password' | 'email' | 'number' | 'price' | 'long';
+  kind?: 'password' | 'email' | 'number' | 'price' | 'long' | 'phone';
 };
 export const dates: Field[] = [
   { key: 'start_date', label: 'Başlangıç tarihi', hint: 'YYYY-AA-GG' },
@@ -106,7 +106,7 @@ export function Form({ fields, initial = {}, label, send, folded, hint }: {
                 secureTextEntry={kind === 'password' && !visible} autoCorrect={false}
                 multiline={kind === 'long'} style={[s.input, kind === 'long' && { minHeight: 90 }]}
                 keyboardType={kind === 'email' ? 'email-address' : kind === 'number' ? 'number-pad' :
-                  kind === 'price' ? 'decimal-pad' : 'default'}
+                  kind === 'price' ? 'decimal-pad' : kind === 'phone' ? 'phone-pad' : 'default'}
                 onSubmitEditing={kind !== 'long' && key === fields.at(-1)?.key ? () => send(values) : undefined} />
               {kind === 'password' &&
                 <Pressable accessibilityLabel="Şifre görünürlüğü" style={s.icon} onPress={() => setVisible(!visible)}>

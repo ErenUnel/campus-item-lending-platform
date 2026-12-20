@@ -27,6 +27,9 @@ Scenarios (the script prints the accounts to sign in with):
     hourly requests       A 2-hour exam slot for the graphing calculator, a 4-hour projector
                           booking for a club event and two more requests within one day.
     most requested        The graphing calculator has the most requests (sort: Most requested).
+    contact methods       Ada and Ceren share their campus e-mail, Deniz a (fictional) phone
+                          number, the others meet at the pickup location; the loan page shows
+                          the other participant's choice while the loan is open.
 """
 
 import os
@@ -44,13 +47,13 @@ from services.accounts import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 WINDOW_DAYS = 60  # every item is available this many days before and after today
 
-# key: (student number, full name, role, contact method)
+# key: (student number, full name, role, contact method, phone number)
 ACCOUNTS = {
-    "admin": ("900000001", "Demo Admin", "admin", "at_pickup"),
-    "ada": ("900000002", "Ada Demo", "student", "campus_email"),
-    "baris": ("900000003", "Barış Demo", "student", "at_pickup"),
-    "ceren": ("900000004", "Ceren Demo", "student", "campus_email"),
-    "deniz": ("900000005", "Deniz Demo", "student", "at_pickup"),
+    "admin": ("900000001", "Demo Admin", "admin", "at_pickup", None),
+    "ada": ("900000002", "Ada Demo", "student", "campus_email", None),
+    "baris": ("900000003", "Barış Demo", "student", "at_pickup", None),
+    "ceren": ("900000004", "Ceren Demo", "student", "campus_email", None),
+    "deniz": ("900000005", "Deniz Demo", "student", "phone", "+905000000005"),
 }
 
 INACTIVE_CATEGORY = "Board Games"
@@ -191,7 +194,7 @@ class DemoSeeder:
         return self.connection.execute(query, params).fetchone()[0]
 
     def add_accounts(self, password):
-        for key, (student_no, full_name, role, contact_method) in ACCOUNTS.items():
+        for key, (student_no, full_name, role, contact_method, phone_number) in ACCOUNTS.items():
             self.accounts[key] = self.insert(
                 """
                 INSERT INTO public.account (student_no, email, full_name, password_hash, role)
@@ -201,8 +204,11 @@ class DemoSeeder:
                 (student_no, email_of(key), full_name, generate_password_hash(password), role),
             )
             self.connection.execute(
-                "INSERT INTO public.contact_preference (account_id, contact_method) VALUES (%s, %s)",
-                (self.accounts[key], contact_method),
+                """
+                INSERT INTO public.contact_preference (account_id, contact_method, phone_number)
+                VALUES (%s, %s, %s)
+                """,
+                (self.accounts[key], contact_method, phone_number),
             )
 
     def add_catalog(self):
@@ -367,7 +373,7 @@ def main():
         f"({len(PRICES)} paid) and {len(REQUESTS) + len(HOURLY_REQUESTS)} requests."
     )
     print("Sign in with DEMO_PASSWORD as:")
-    for key, (_, _, role, _) in ACCOUNTS.items():
+    for key, (_, _, role, _, _) in ACCOUNTS.items():
         print(f"  {email_of(key)} ({role})")
 
 

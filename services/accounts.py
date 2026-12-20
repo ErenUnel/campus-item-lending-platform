@@ -11,6 +11,7 @@ from services.notifications import notify_request_decisions
 CONTACT_METHODS = {
     "at_pickup": "Meet at the item's pickup location",
     "campus_email": "Share my campus e-mail with the other participant",
+    "phone": "Share my phone number with the other participant",
 }
 ACCOUNT_STATUSES = ("active", "inactive", "all")
 
@@ -19,6 +20,11 @@ PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
 _STUDENT_NO = re.compile(r"^[0-9]{1,16}$")
 _ITU_EMAIL = re.compile(r"^[a-z0-9._%+-]+@itu\.edu\.tr$")
+# E.164: + country code + number, at most 15 digits. Also a CHECK constraint of
+# public.contact_preference and public.pending_registration.
+_E164 = re.compile(r"^\+[1-9][0-9]{7,14}$")
+_PHONE_SEPARATORS = re.compile(r"[\s().-]")
+PHONE_INPUT_MAX_LENGTH = 32
 # Compared against when the e-mail is unknown, so a wrong e-mail takes as long as a wrong password.
 _DUMMY_HASH = generate_password_hash("not-a-real-password")
 
@@ -63,11 +69,42 @@ def _clean_name(form, errors):
     return full_name
 
 
-def _clean_contact_method(form, errors):
+def normalize_phone_number(raw):
+    """Return the number in E.164 form (+905321234567), or None if it is not a phone number.
+
+    Accepts spaces, dashes, dots and brackets, an international prefix (+ or 00) and the Turkish
+    national forms 0532 123 45 67 and 532 123 45 67."""
+    number = _PHONE_SEPARATORS.sub("", raw)
+    if number.startswith("00"):
+        number = "+" + number[2:]
+    elif number.startswith("0") and len(number) == 11:
+        number = "+90" + number[1:]
+    elif number.startswith("5") and len(number) == 10:
+        number = "+90" + number
+    return number if _E164.match(number) else None
+
+
+def _clean_contact(form, errors, values):
+    """Set contact_method and phone_number in values. The number is kept only when the method is
+    "phone", so choosing another method removes a stored number."""
     contact_method = form.get("contact_method", "")
+    values["contact_method"] = contact_method
+    values["phone_number"] = None
     if contact_method not in CONTACT_METHODS:
         errors["contact_method"] = "Choose how the other participant can reach you."
-    return contact_method
+        return
+    if contact_method != "phone":
+        return
+    raw = form.get("phone_number", "").strip()
+    number = normalize_phone_number(raw) if len(raw) <= PHONE_INPUT_MAX_LENGTH else None
+    # A valid number is shown back in its stored form, an invalid one as typed.
+    values["phone_number"] = number or raw
+    if not raw:
+        errors["phone_number"] = "Enter the phone number to share, or choose another contact method."
+    elif number is None:
+        errors["phone_number"] = (
+            "Enter a valid phone number, for example 0532 123 45 67 or +90 532 123 45 67."
+        )
 
 
 def parse_registration_form(form):
@@ -76,8 +113,8 @@ def parse_registration_form(form):
         "student_no": form.get("student_no", "").strip(),
         "email": form.get("email", "").strip().lower(),
         "full_name": _clean_name(form, errors),
-        "contact_method": _clean_contact_method(form, errors),
     }
+    _clean_contact(form, errors, values)
     password = form.get("password", "")
     if not _STUDENT_NO.match(values["student_no"]):
         errors["student_no"] = "Enter your student number (digits only, up to 16)."
@@ -94,10 +131,8 @@ def parse_registration_form(form):
 
 def parse_profile_form(form):
     errors = {}
-    values = {
-        "full_name": _clean_name(form, errors),
-        "contact_method": _clean_contact_method(form, errors),
-    }
+    values = {"full_name": _clean_name(form, errors)}
+    _clean_contact(form, errors, values)
     return values, errors
 
 
@@ -217,6 +252,7 @@ class AccountService:
             pending["full_name"],
             pending["password_hash"],
             pending["contact_method"],
+            pending["phone_number"],
         )
         accounts.delete_pending_registration(pending["pending_id"])
         return "created", account_id
@@ -296,7 +332,9 @@ class AccountService:
             account = accounts.lock_account(account_id)
             if account is None or not account["is_active"]:
                 raise AccountError("not_found", "Account not found.")
-            accounts.update_profile(account_id, values["full_name"], values["contact_method"])
+            accounts.update_profile(
+                account_id, values["full_name"], values["contact_method"], values["phone_number"]
+            )
 
     def close_account(self, account_id, form):
         password = form.get("password", "")
@@ -378,6 +416,8 @@ class AccountService:
             notifications, accounts.reject_incoming_pending_requests(account_id), "rejected"
         )
         accounts.unlist_owned_items(account_id)
+        # The phone number is no longer needed once the account is closed (personal data).
+        accounts.forget_phone_number(account_id)
         accounts.set_active(account_id, False)
 
     @staticmethod

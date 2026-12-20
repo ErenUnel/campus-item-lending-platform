@@ -3,7 +3,7 @@
     <div class="field{% if errors[name] %} has-error{% endif %}">
         <label for="{{ name }}">{{ label }}</label>
         <input id="{{ name }}" name="{{ name }}" type="{{ type }}"
-               {% if type != 'password' %}value="{{ values.get(name, '') }}"{% endif %}
+               {% if type != 'password' %}value="{{ values.get(name) or '' }}"{% endif %}
                {% if autocomplete %}autocomplete="{{ autocomplete }}"{% endif %}
                {% if maxlength %}maxlength="{{ maxlength }}"{% endif %}
                {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-error"{% elif hint %}aria-describedby="{{ name }}-hint"{% endif %}>
@@ -32,6 +32,9 @@
             <p class="field-error" id="contact_method-error">{{ errors.contact_method }}</p>
         {% endif %}
     </fieldset>
+    {{ text_field('phone_number', 'Phone number', values, errors, type='tel',
+                  hint='Needed only if you share your phone number. The other participant sees it only while a loan is open.',
+                  autocomplete='tel', maxlength=32) }}
 {% endmacro %}
 
 {% macro loan_status_label(status) -%}

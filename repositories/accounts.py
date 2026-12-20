@@ -14,7 +14,7 @@ _OPEN_LOAN_STATUSES = ("awaiting_pickup", "active", "return_reported")
 # Locks one waiting registration and evaluates its time limits with the database clock.
 # {column} is filled in by the repository with pending_id or email, never with user input.
 _LOCK_PENDING_QUERY = """
-    SELECT pending_id, student_no, email, full_name, password_hash, contact_method,
+    SELECT pending_id, student_no, email, full_name, password_hash, contact_method, phone_number,
            code_hash, failed_attempts, codes_sent, window_started_at,
            expires_at <= statement_timestamp() AS is_expired,
            code_sent_at > statement_timestamp() - make_interval(secs => %s) AS in_cooldown,
@@ -74,7 +74,9 @@ class AccountRepository:
         )
         return {field for field, taken in row.items() if taken}
 
-    def insert_account(self, student_no, email, full_name, password_hash, contact_method):
+    def insert_account(
+        self, student_no, email, full_name, password_hash, contact_method, phone_number=None
+    ):
         """Insert the account and its contact preference; the deferred trigger checks the pair."""
         account = self._fetchone(
             """
@@ -86,10 +88,10 @@ class AccountRepository:
         )
         self._execute(
             """
-            INSERT INTO public.contact_preference (account_id, contact_method)
-            VALUES (%s, %s)
+            INSERT INTO public.contact_preference (account_id, contact_method, phone_number)
+            VALUES (%s, %s, %s)
             """,
-            (account["account_id"], contact_method),
+            (account["account_id"], contact_method, phone_number),
         )
         return account["account_id"]
 
@@ -135,10 +137,10 @@ class AccountRepository:
         return self._fetchone(
             """
             INSERT INTO public.pending_registration
-                (student_no, email, full_name, password_hash, contact_method, code_hash,
-                 expires_at, codes_sent, window_started_at)
+                (student_no, email, full_name, password_hash, contact_method, phone_number,
+                 code_hash, expires_at, codes_sent, window_started_at)
             VALUES (%(student_no)s, %(email)s, %(full_name)s, %(password_hash)s,
-                    %(contact_method)s, %(code_hash)s,
+                    %(contact_method)s, %(phone_number)s, %(code_hash)s,
                     statement_timestamp() + make_interval(mins => %(valid_minutes)s),
                     %(codes_sent)s, COALESCE(%(window_started_at)s, statement_timestamp()))
             RETURNING pending_id
@@ -198,7 +200,7 @@ class AccountRepository:
         return self._fetchone(
             """
             SELECT a.account_id, a.student_no, a.email, a.full_name, a.role, a.is_active,
-                   cp.contact_method
+                   cp.contact_method, cp.phone_number
             FROM public.account AS a
             JOIN public.contact_preference AS cp ON cp.account_id = a.account_id
             WHERE a.account_id = %s AND a.is_active
@@ -206,14 +208,32 @@ class AccountRepository:
             (account_id,),
         )
 
-    def update_profile(self, account_id, full_name, contact_method):
+    def update_profile(self, account_id, full_name, contact_method, phone_number=None):
         self._execute(
             "UPDATE public.account SET full_name = %s WHERE account_id = %s",
             (full_name, account_id),
         )
+        # One statement, so the method and the number change together (the CHECK constraint
+        # requires a number exactly when the method is "phone").
         self._execute(
-            "UPDATE public.contact_preference SET contact_method = %s WHERE account_id = %s",
-            (contact_method, account_id),
+            """
+            UPDATE public.contact_preference
+            SET contact_method = %s, phone_number = %s
+            WHERE account_id = %s
+            """,
+            (contact_method, phone_number, account_id),
+        )
+
+    def forget_phone_number(self, account_id):
+        """Remove a shared phone number when the account is closed; the method falls back to
+        meeting at the pickup location."""
+        self._execute(
+            """
+            UPDATE public.contact_preference
+            SET contact_method = 'at_pickup', phone_number = NULL
+            WHERE account_id = %s AND contact_method = 'phone'
+            """,
+            (account_id,),
         )
 
     def get_loan_history(self, account_id):
