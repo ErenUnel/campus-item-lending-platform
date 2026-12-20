@@ -442,6 +442,57 @@ class CatalogTests(unittest.TestCase):
         self._as(None)
         self.assertIn(self._get("/items/earnings").status_code, (302, 303, 401))
 
+    # ------------------------------------------------------------------ removing a listing
+    def _statuses(self, item_id):
+        self.cur.execute(
+            "SELECT status FROM public.borrow_request WHERE item_id = %s ORDER BY request_id", (item_id,)
+        )
+        return [row[0] for row in self.cur.fetchall()]
+
+    def _rejection_notices(self, item_id):
+        return self._scalar(
+            """
+            SELECT COUNT(*) FROM public.notification AS n
+            JOIN public.borrow_request AS br USING (request_id)
+            WHERE br.item_id = %s AND n.kind = 'rejected' AND n.recipient_id = br.borrower_id
+            """,
+            (item_id,),
+        )
+
+    def test_removing_a_listing_rejects_its_pending_requests(self):
+        accepted, _ = self._request(self.priced, 2, start_in_days=2)
+        self._decided(accepted, "accepted", "completed")
+        self._request(self.priced, 1, start_in_days=3)
+        self._request(self.priced, 3, start_in_days=4)
+
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/delete")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._statuses(self.priced), ["accepted", "rejected", "rejected"])
+        self.assertEqual(self._rejection_notices(self.priced), 2)
+        self.assertFalse(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (self.priced,)))
+
+    def test_admin_removal_rejects_pending_requests(self):
+        self._request(self.priced, 1)
+        self._as(self.admin)
+        response = self._post(f"/admin/items/{self.priced}/unlist")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._statuses(self.priced), ["rejected"])
+        self.assertEqual(self._rejection_notices(self.priced), 1)
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("1 pending request was rejected", page)
+
+    def test_owner_unlist_keeps_pending_requests_and_says_so(self):
+        self._request(self.priced, 1, start_in_days=2)
+        self._request(self.priced, 2, start_in_days=3)
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/unlist")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._statuses(self.priced), ["pending", "pending"])
+        self.assertEqual(self._rejection_notices(self.priced), 0)
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("2 pending requests are still waiting", page)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -224,15 +224,21 @@ class CatalogService:
             return item_id
 
     def unlist_item(self, account_id, item_id, *, admin=False):
+        """Unlist a listing. Returns the number of its pending requests.
+
+        An administrator's removal is permanent, so its pending requests are rejected (and the
+        borrowers notified); the returned number is how many were rejected. An owner can list
+        the item again, so their pending requests stay; the number is how many still wait."""
         with self.transaction() as repo:
             self._actor(repo, account_id, role="admin" if admin else "student", lock=True)
             if admin:
                 if repo.item(item_id, lock=True) is None:
                     raise CatalogError(404, "Listing not found.")
                 repo.unlist_item_as_admin(item_id)
-            else:
-                self._owned_item(repo, item_id, account_id, lock=True)
-                repo.set_item_listed(item_id, False)
+                return repo.reject_pending_requests(item_id)
+            self._owned_item(repo, item_id, account_id, lock=True)
+            repo.set_item_listed(item_id, False)
+            return repo.pending_request_count(item_id)
 
     def relist_item(self, account_id, item_id):
         with self.transaction() as repo:
@@ -252,7 +258,9 @@ class CatalogService:
             self._actor(repo, account_id, role="student", lock=True)
             self._owned_item(repo, item_id, account_id, lock=True)
             if repo.has_request_history(item_id):
+                # The listing is kept for its history; requests still waiting are rejected.
                 repo.set_item_listed(item_id, False)
+                repo.reject_pending_requests(item_id)
                 return False
             repo.delete_item(item_id)
             return True

@@ -141,8 +141,15 @@ def create_catalog_blueprint(service, account_id_reader):
 
     @blueprint.post(_ITEM + "/unlist")
     def unlist_item(item_id):
-        service.unlist_item(g.catalog_actor_id, item_id)
-        flash("Listing unlisted.", "success")
+        pending = service.unlist_item(g.catalog_actor_id, item_id)
+        if pending:
+            flash(
+                f"Listing unlisted. {pending} pending {'request is' if pending == 1 else 'requests are'} "
+                "still waiting: reject them, or list the item again to accept them.",
+                "success",
+            )
+        else:
+            flash("Listing unlisted.", "success")
         return redirect(url_for("catalog.item", item_id=item_id), code=303)
 
     @blueprint.post(_ITEM + "/list")
@@ -154,7 +161,11 @@ def create_catalog_blueprint(service, account_id_reader):
     @blueprint.post(_ITEM + "/delete")
     def delete_item(item_id):
         deleted = service.remove_item(g.catalog_actor_id, item_id)
-        flash("Listing deleted." if deleted else "Listing unlisted. Request history was kept.", "success")
+        flash(
+            "Listing deleted." if deleted
+            else "Listing removed. Its request history was kept and pending requests were rejected.",
+            "success",
+        )
         return redirect(url_for("catalog.my_items"), code=303)
 
     @blueprint.get("/admin/categories")
@@ -183,8 +194,12 @@ def create_catalog_blueprint(service, account_id_reader):
 
     @blueprint.post(f"/admin/items/<{_ID}:item_id>/unlist")
     def admin_unlist(item_id):
-        service.unlist_item(g.catalog_actor_id, item_id, admin=True)
-        flash("Listing unlisted.", "success")
+        rejected = service.unlist_item(g.catalog_actor_id, item_id, admin=True)
+        flash(
+            f"Listing unlisted. {rejected} pending {'request was' if rejected == 1 else 'requests were'} rejected."
+            if rejected else "Listing unlisted.",
+            "success",
+        )
         return redirect(url_for("catalog.item", item_id=item_id), code=303)
 
     @blueprint.get("/admin/category-demand")

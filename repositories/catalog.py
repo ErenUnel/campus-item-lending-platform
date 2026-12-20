@@ -176,6 +176,34 @@ class CatalogRepository:
             (item_id,),
         )
 
+    def reject_pending_requests(self, item_id):
+        """Reject the pending requests of a removed listing and notify each borrower.
+
+        Runs while the caller holds the item lock, so no request can be accepted meanwhile.
+        Returns the number of rejected requests."""
+        return self._fetch(
+            """
+            WITH rejected AS (
+                UPDATE public.borrow_request
+                SET status = 'rejected', decided_at = statement_timestamp()
+                WHERE item_id = %s AND status = 'pending'
+                RETURNING request_id, borrower_id, decided_at
+            ), notified AS (
+                INSERT INTO public.notification (recipient_id, request_id, kind, created_at)
+                SELECT borrower_id, request_id, 'rejected', decided_at FROM rejected
+                RETURNING 1
+            )
+            SELECT COUNT(*) AS rejected_count FROM notified
+            """,
+            (item_id,),
+        )["rejected_count"]
+
+    def pending_request_count(self, item_id):
+        return self._fetch(
+            "SELECT COUNT(*) AS pending FROM public.borrow_request WHERE item_id = %s AND status = 'pending'",
+            (item_id,),
+        )["pending"]
+
     def has_request_history(self, item_id):
         return self._fetch(
             "SELECT EXISTS (SELECT 1 FROM public.borrow_request WHERE item_id = %s) AS has_history",
