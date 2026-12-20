@@ -185,5 +185,43 @@ class CatalogRepository:
     def delete_item(self, item_id):
         self.connection.execute("DELETE FROM public.item WHERE item_id = %s", (item_id,))
 
+    def earnings(self, owner_id):
+        """Paid requests for the owner's listings, per listing plus one total row.
+
+        A request counts as earned when its loan is completed, as booked while the loan is
+        awaiting pickup or out, and as pending while the owner has not decided. Rejected and
+        withdrawn requests and cancelled loans earn nothing and are left out, as are free
+        requests (total_price NULL). The total row has is_total = TRUE.
+        """
+        return self._fetch(
+            """
+            SELECT
+                GROUPING(i.item_id) = 1 AS is_total,
+                i.item_id,
+                i.title,
+                COUNT(*) FILTER (WHERE l.status = 'completed') AS earned_count,
+                COALESCE(SUM(br.total_price) FILTER (WHERE l.status = 'completed'), 0) AS earned,
+                COUNT(*) FILTER (
+                    WHERE l.status IN ('awaiting_pickup', 'active', 'return_reported')
+                ) AS booked_count,
+                COALESCE(SUM(br.total_price) FILTER (
+                    WHERE l.status IN ('awaiting_pickup', 'active', 'return_reported')
+                ), 0) AS booked,
+                COUNT(*) FILTER (WHERE br.status = 'pending') AS pending_count,
+                COALESCE(SUM(br.total_price) FILTER (WHERE br.status = 'pending'), 0) AS pending
+            FROM public.item AS i
+            JOIN public.borrow_request AS br ON br.item_id = i.item_id
+            LEFT JOIN public.loan AS l ON l.request_id = br.request_id
+            WHERE i.owner_id = %(owner_id)s
+                AND br.total_price IS NOT NULL
+                AND br.status IN ('pending', 'accepted')
+                AND l.status IS DISTINCT FROM 'cancelled'
+            GROUP BY GROUPING SETS ((i.item_id, i.title), ())
+            ORDER BY is_total, earned DESC, booked DESC, pending DESC, i.item_id DESC
+            """,
+            {"owner_id": owner_id},
+            many=True,
+        )
+
     def demand(self, start_date, end_date):
         return self._fetch(_DEMAND_SQL, {"start_date": start_date, "end_date": end_date}, many=True)

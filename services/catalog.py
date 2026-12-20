@@ -279,6 +279,14 @@ class CatalogService:
             except ForeignKeyViolation as error:
                 raise CatalogError(409, "This category is used by listings. You can deactivate it.") from error
 
+    def earnings(self, account_id):
+        """Earnings of the owner's paid listings: (rows per listing, total row)."""
+        with self.transaction() as repo:
+            self._actor(repo, account_id)
+            rows = repo.earnings(account_id)
+        # GROUPING SETS always returns the total row last, also when there are no requests.
+        return rows[:-1], rows[-1]
+
     def demand(self, account_id, start, end):
         with self.transaction() as repo:
             self._actor(repo, account_id, role="admin")

@@ -1,8 +1,8 @@
 """Catalog and hourly/daily prices (FR-03, FR-04, NFR-02, remaining item 6).
 
 Covers the categories page, browse filters and sorting (including "Most requested" and the
-price filter), the hourly and daily price of a listing and the total price stored on each
-request, and input security: invalid filters, SQL text in parameters, script tags in listing
+price filter), the hourly and daily price of a listing, the total price stored on each
+request and the owner's earnings page, and input security: invalid filters, SQL text in parameters, script tags in listing
 text, forms without a CSRF token, security headers and the request size limit.
 
 Each test runs in a transaction that is rolled back.
@@ -383,6 +383,64 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("₺10.00/hour", self._get(f"/items/{self.priced}").get_data(as_text=True))
         self.assertIn("Free", self._get(f"/items/{self.free}").get_data(as_text=True))
         self.assertIn("₺20.00", self._get("/requests?direction=outgoing").get_data(as_text=True))
+
+    # ------------------------------------------------------------------ owner earnings
+    def _decided(self, request_id, status, loan_status=None):
+        """Mark a request decided and, for an accepted one, open its loan in loan_status."""
+        self.cur.execute(
+            "UPDATE public.borrow_request SET status = %s, decided_at = now() WHERE request_id = %s",
+            (status, request_id),
+        )
+        if loan_status is None:
+            return
+        picked = loan_status in ("active", "return_reported", "completed")
+        returned = loan_status in ("return_reported", "completed")
+        self.cur.execute(
+            """
+            INSERT INTO public.loan (request_id, status, picked_up_at, return_reported_at, completed_at)
+            VALUES (%s, %s,
+                    CASE WHEN %s THEN now() END,
+                    CASE WHEN %s THEN now() END,
+                    CASE WHEN %s THEN now() END)
+            """,
+            (request_id, loan_status, picked, returned, loan_status == "completed"),
+        )
+
+    def test_earnings_sum_paid_requests_by_state(self):
+        # ₺10/hour: completed 2 h, active 3 h, pending 1 h; rejected and cancelled ones and
+        # free or other owners' requests are not counted.
+        completed, _ = self._request(self.priced, 2, start_in_days=2)
+        active, _ = self._request(self.priced, 3, start_in_days=3)
+        self._request(self.priced, 1, start_in_days=4)
+        rejected, _ = self._request(self.priced, 4, start_in_days=5)
+        cancelled, _ = self._request(self.priced, 5, start_in_days=6)
+        self._decided(completed, "accepted", "completed")
+        self._decided(active, "accepted", "active")
+        self._decided(rejected, "rejected")
+        self._decided(cancelled, "accepted", "cancelled")
+        self._request(self.free, 2)
+        others = self._item("Zz Other Owner Tent", "good", price=Decimal("7.00"), owner=self.other)
+        self._request(others, 2)
+
+        self._as(self.owner)
+        response = self._get("/items/earnings")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        for text in ("₺20.00", "₺30.00", "₺10.00", "1 completed loan", "1 open loan",
+                     "1 request to decide", "Zz Priced Microscope"):
+            self.assertIn(text, page)
+        for text in ("₺40.00", "₺50.00", "Zz Free Ruler", "Zz Other Owner Tent"):
+            self.assertNotIn(text, page)
+
+    def test_earnings_page_without_paid_requests(self):
+        self._as(self.other)
+        page = self._get("/items/earnings").get_data(as_text=True)
+        self.assertIn("No paid requests for your listings yet", page)
+        self.assertIn("₺0.00", page)
+
+    def test_earnings_page_requires_sign_in(self):
+        self._as(None)
+        self.assertIn(self._get("/items/earnings").status_code, (302, 303, 401))
 
 
 if __name__ == "__main__":
