@@ -75,6 +75,7 @@
 <article class="card">
     <h2 class="review-comment"><a href="{{ url_for('catalog.item', item_id=item.item_id) }}">{{ item.title }}</a></h2>
     <p>{{ item.category_name }} · {{ item.condition|capitalize }} · <strong>{{ price_rates(item.hourly_price, item.daily_price) }}</strong>{% if not own %} · <span class="muted">by {{ item.owner_name }}</span>{% endif %}{% if sort == 'popular' %} · <span class="muted">{{ item.request_count }} {{ 'request' if item.request_count == 1 else 'requests' }}</span>{% endif %}</p>
+    {% if own and item.pending_count %}<p><a href="{{ url_for('requests.index', direction='incoming') }}">{{ item.pending_count }} pending {{ 'request' if item.pending_count == 1 else 'requests' }}</a> waiting for your decision</p>{% endif %}
     {% if own and (not item.is_listed or not item.category_active) %}<p>{{ hidden_reason(item) }}</p>{% endif %}
 </article>
 {% else %}

@@ -8,6 +8,16 @@
 </p>
 <p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup. Rejected and withdrawn requests and cancelled loans are not counted.</p>
 
+<form class="stacked-form" method="get" action="{{ url_for('catalog.earnings') }}">
+    <p class="muted">Show only rentals that start in a date range. Leave a date empty to keep that side open.</p>
+    <label class="field">From <input type="date" name="start_date" value="{{ start }}"></label>
+    <label class="field">To <input type="date" name="end_date" value="{{ end }}"></label>
+    <p class="loan-actions">
+        <button type="submit">Show</button>
+        {% if start or end %}<a href="{{ url_for('catalog.earnings') }}">All dates</a>{% endif %}
+    </p>
+</form>
+
 <dl class="loan-summary">
         <div><dt>Earned</dt><dd>{{ total.earned | format_price }}</dd><dd class="muted">{{ total.earned_count }} completed {{ 'loan' if total.earned_count == 1 else 'loans' }}</dd></div>
         <div><dt>Booked</dt><dd>{{ total.booked | format_price }}</dd><dd class="muted">{{ total.booked_count }} open {{ 'loan' if total.booked_count == 1 else 'loans' }}</dd></div>
@@ -30,6 +40,8 @@
     </tbody>
 </table>
 </div>
+{% elif start or end %}
+<p>No paid rentals of your listings start in this date range.</p>
 {% else %}
 <p>No paid requests for your listings yet. Set a price per hour on a listing to rent it out.</p>
 {% endif %}

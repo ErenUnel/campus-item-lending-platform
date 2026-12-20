@@ -130,8 +130,13 @@ class CatalogRepository:
         )
 
     def my_items(self, owner_id, limit, offset):
+        # pending_count: requests still waiting for the owner's decision on each listing,
+        # served by borrow_request_item_id_times_idx (item_id is its first column).
         return self._fetch(
-            _ITEM_SELECT + " WHERE i.owner_id = %s ORDER BY i.item_id DESC LIMIT %s OFFSET %s",
+            "SELECT " + _ITEM_COLUMNS + """,
+                (SELECT COUNT(*) FROM public.borrow_request AS br
+                 WHERE br.item_id = i.item_id AND br.status = 'pending') AS pending_count
+            """ + _ITEM_FROM + " WHERE i.owner_id = %s ORDER BY i.item_id DESC LIMIT %s OFFSET %s",
             (owner_id, limit, offset), many=True,
         )
 
@@ -246,8 +251,11 @@ class CatalogRepository:
     def delete_item(self, item_id):
         self.connection.execute("DELETE FROM public.item WHERE item_id = %s", (item_id,))
 
-    def earnings(self, owner_id):
+    def earnings(self, owner_id, start_date=None, end_date=None):
         """Paid requests for the owner's listings, per listing plus one total row.
+
+        start_date and end_date (inclusive Istanbul dates, each optional) keep only the
+        rentals that start in that range, like Q-02 does for the date a request was sent.
 
         A request counts as earned when its loan is completed, as booked while the loan is
         awaiting pickup or out, and as pending while the owner has not decided. Rejected and
@@ -277,10 +285,14 @@ class CatalogRepository:
                 AND br.total_price IS NOT NULL
                 AND br.status IN ('pending', 'accepted')
                 AND l.status IS DISTINCT FROM 'cancelled'
+                AND (%(start_date)s::date IS NULL
+                     OR br.start_at >= (%(start_date)s::date::timestamp AT TIME ZONE 'Europe/Istanbul'))
+                AND (%(end_date)s::date IS NULL
+                     OR br.start_at < ((%(end_date)s::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul'))
             GROUP BY GROUPING SETS ((i.item_id, i.title), ())
             ORDER BY is_total, earned DESC, booked DESC, pending DESC, i.item_id DESC
             """,
-            {"owner_id": owner_id},
+            {"owner_id": owner_id, "start_date": start_date, "end_date": end_date},
             many=True,
         )
 

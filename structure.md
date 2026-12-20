@@ -72,7 +72,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 | Owner | Python module names | Query file | Migration file |
 |---|---|---|---|
 | Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
-| Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql`, `20261211100000_add_hourly_price.sql` |
+| Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql`, `20261211100000_add_hourly_price.sql`, `20261221120000_add_borrow_request_created_at_index.sql` |
 | İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
 | Muhammed Ahmet Sadi Kerimi (in the repo) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `20261201190000_create_review_and_notification.sql` |
@@ -161,13 +161,13 @@ Owns `category` and `item`, FR-03 and FR-04, paid rentals (the price columns of
 | `GET /categories` | Active categories with the number of listings students can see in each (0 included). |
 | `GET /items?q=…&category=…&condition=…&price=…&max_price=…&sort=…&page=…` | Browse listed items. All parameters are optional: keyword, category, condition (`new`, `good`, `fair`, `worn`), price (`free`, `paid`), maximum price per hour, and sort (`newest`, `oldest`, `title`, `condition`, `popular` = most requested). The page shows how many listings match and a *Clear filters* link. Invalid values return 400. |
 | `GET /items/<item_id>` | A listing with its owner (linked to the owner's ratings) and its hourly and daily price with example totals. |
-| `GET /items/mine`, `GET /items/new`, `GET /items/<item_id>/edit` | View your listings and open the create or edit form. |
+| `GET /items/mine`, `GET /items/new`, `GET /items/<item_id>/edit` | View your listings (each shows how many requests wait for your decision) and open the create or edit form. |
 | `POST /items`, `POST /items/<item_id>/edit`, `POST /items/<item_id>/unlist`, `POST /items/<item_id>/delete` | Create, edit, unlist, or remove an owned listing. Removing a listing with request history unlists it and rejects its pending requests (each borrower gets a *rejected* notification). A request group is decided as a whole, so its pending partners on the owner's other listings are rejected too, with one notification per group. Unlisting keeps pending requests, because the owner can list the item again; the confirmation says how many are still waiting. The form takes an optional price per hour and per day. |
-| `GET /items/earnings` | The owner's earnings from paid requests: earned (completed loans), booked (loans awaiting pickup or out) and pending (requests to decide), as totals and per listing. One raw SQL aggregate with `SUM … FILTER` and `GROUPING SETS` (per listing and the total); rejected and withdrawn requests, cancelled loans and free requests are not counted. |
+| `GET /items/earnings?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | The owner's earnings from paid requests: earned (completed loans), booked (loans awaiting pickup or out) and pending (requests to decide), as totals and per listing. One raw SQL aggregate with `SUM … FILTER` and `GROUPING SETS` (per listing and the total); rejected and withdrawn requests, cancelled loans and free requests are not counted. Both dates are optional and keep only rentals that start in that range. |
 | `POST /items/<item_id>/list` | The owner can publish an unlisted item again if its category is active and an administrator hasn't removed it. |
 | `GET /admin/categories`, `POST /admin/categories`, `POST /admin/categories/<category_id>/edit`, `POST /admin/categories/<category_id>/delete` | Manage categories. Category deletion requires that no items reference it. |
 | `POST /admin/items/<item_id>/unlist` | Unlist an item as an administrator and prevent its owner from publishing it again. Its pending requests are rejected and the borrowers notified. |
-| `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show visible item counts, requests, accepted requests and the acceptance rate by category (Q-02). Open the route without dates to display the report form. |
+| `GET /admin/category-demand?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Show visible item counts, requests, accepted requests and the acceptance rate by category (Q-02). Open the route without dates to display the report form. The date filter uses the index on `borrow_request.created_at` (`docs/q02_index.md`). |
 
 **Paid rentals.** `20261211100000_add_hourly_price.sql` adds `item.hourly_price`,
 `item.daily_price` (optional, at most 24 hours) and `borrow_request.total_price`. A listing

@@ -432,6 +432,48 @@ class CatalogTests(unittest.TestCase):
         for text in ("₺40.00", "₺50.00", "Zz Free Ruler", "Zz Other Owner Tent"):
             self.assertNotIn(text, page)
 
+    def test_earnings_date_range_keeps_rentals_starting_in_it(self):
+        # ₺10/hour: completed in 2 days (2 h), active in 3 days (3 h), pending in 4 days (1 h).
+        completed, _ = self._request(self.priced, 2, start_in_days=2)
+        active, _ = self._request(self.priced, 3, start_in_days=3)
+        self._request(self.priced, 1, start_in_days=4)
+        self._decided(completed, "accepted", "completed")
+        self._decided(active, "accepted", "active")
+        istanbul = ZoneInfo("Europe/Istanbul")
+        day = lambda days: (self.now + timedelta(days=days)).astimezone(istanbul).date().isoformat()
+
+        self._as(self.owner)
+        # Only the rental that starts on day 3 (Istanbul date).
+        page = self._get(f"/items/earnings?start_date={day(3)}&end_date={day(3)}").get_data(as_text=True)
+        self.assertIn("₺30.00", page)
+        self.assertIn("0 completed loans", page)
+        self.assertIn("0 requests to decide", page)
+        self.assertNotIn("₺20.00", page)
+        # An open start keeps everything up to the end date.
+        page = self._get(f"/items/earnings?end_date={day(3)}").get_data(as_text=True)
+        self.assertIn("₺20.00", page)
+        self.assertIn("₺30.00", page)
+        self.assertIn("0 requests to decide", page)
+        # A range without rentals.
+        page = self._get(f"/items/earnings?start_date={day(30)}").get_data(as_text=True)
+        self.assertIn("No paid rentals of your listings start in this date range", page)
+
+    def test_earnings_date_range_rejects_bad_input(self):
+        self._as(self.owner)
+        for query in ("start_date=2026-13-01", "start_date=20261221", "end_date=x' OR 1=1--",
+                      "start_date=2026-12-10&end_date=2026-12-01"):
+            self.assertEqual(self._get("/items/earnings?" + query).status_code, 400, query)
+
+    def test_my_listings_show_pending_request_count(self):
+        self._request(self.priced, 2, start_in_days=2)
+        self._request(self.priced, 3, start_in_days=3)
+        decided, _ = self._request(self.priced, 1, start_in_days=4)
+        self._decided(decided, "rejected")
+        self._as(self.owner)
+        page = self._get("/items/mine").get_data(as_text=True)
+        self.assertIn("2 pending requests</a> waiting for your decision", page)
+        self.assertNotIn("3 pending requests", page)
+
     def test_earnings_page_without_paid_requests(self):
         self._as(self.other)
         page = self._get("/items/earnings").get_data(as_text=True)

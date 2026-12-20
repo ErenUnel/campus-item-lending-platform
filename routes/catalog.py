@@ -97,8 +97,12 @@ def create_catalog_blueprint(service, account_id_reader):
 
     @blueprint.get("/items/earnings")
     def earnings():
-        rows, total = service.earnings(g.catalog_actor_id)
-        return render_template("catalog/earnings.html", rows=rows, total=total)
+        start = request.args.get("start_date", "")
+        end = request.args.get("end_date", "")
+        rows, total = service.earnings(g.catalog_actor_id, start, end)
+        return render_template(
+            "catalog/earnings.html", rows=rows, total=total, start=start, end=end
+        )
 
     @blueprint.get(_ITEM)
     def item(item_id):

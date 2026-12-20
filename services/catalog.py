@@ -45,6 +45,20 @@ def parse_id(value):
 PRICE_EXAMPLES = (("2 hours", 2), ("1 day", 24), ("3 days", 72), ("1 week", 168))
 
 
+def _optional_date(value):
+    """An optional YYYY-MM-DD filter value: None when empty, CatalogError(400) when invalid."""
+    if value is None or value == "":
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        parsed = None
+    # fromisoformat also accepts forms like 20261221; only the date input's format is allowed.
+    if parsed is None or value != parsed.isoformat():
+        raise CatalogError(400, "Enter dates as YYYY-MM-DD.")
+    return parsed
+
+
 def rental_price(hourly_price, daily_price, hours):
     """Same rule as public.rental_price() in the database, used to show example prices.
 
@@ -287,11 +301,17 @@ class CatalogService:
             except ForeignKeyViolation as error:
                 raise CatalogError(409, "This category is used by listings. You can deactivate it.") from error
 
-    def earnings(self, account_id):
-        """Earnings of the owner's paid listings: (rows per listing, total row)."""
+    def earnings(self, account_id, start=None, end=None):
+        """Earnings of the owner's paid listings: (rows per listing, total row).
+
+        start and end are optional YYYY-MM-DD dates; only rentals starting in that range count."""
+        start_date = _optional_date(start)
+        end_date = _optional_date(end)
+        if start_date and end_date and end_date < start_date:
+            raise CatalogError(400, "The end date must be on or after the start date.")
         with self.transaction() as repo:
             self._actor(repo, account_id)
-            rows = repo.earnings(account_id)
+            rows = repo.earnings(account_id, start_date, end_date)
         # GROUPING SETS always returns the total row last, also when there are no requests.
         return rows[:-1], rows[-1]
 
