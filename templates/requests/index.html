@@ -36,6 +36,10 @@
                                 {% if direction == 'incoming' %}
                                     <a class="event-time" href="{{ url_for('availability.manage', item_id=row.item_id) }}">Availability</a>
                                 {% endif %}
+                                {% if row.group_id %}
+                                    <span class="match-tag">Group of {{ row.group_size }}</span>
+                                    <span class="muted event-time">Requested together, total {{ row.group_total | format_price }}</span>
+                                {% endif %}
                             </th>
                             <td><a href="{{ url_for('reviews.profile_ratings', account_id=row.other_party_id) }}">{{ row.other_party_name }}</a></td>
                             <td><time datetime="{{ row.start_at.isoformat() }}">{{ row.start_at | format_dt }}</time></td>
@@ -51,7 +55,29 @@
                                     {% if row.loan_id %}
                                         <a href="{{ url_for('loans.timeline', loan_id=row.loan_id) }}">Open loan</a>
                                     {% endif %}
-                                    {% if row.status == 'pending' and direction == 'incoming' %}
+                                    {% if row.group_id %}
+                                        {# A group is decided or withdrawn as a whole, with buttons on its first row. #}
+                                        {% if row.status == 'pending' and row.is_group_start and direction == 'incoming' %}
+                                            {% if not row.is_expired and not row.group_has_conflict %}
+                                                <form method="post" action="{{ url_for('requests.accept_group', group_id=row.group_id) }}">
+                                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                    <input type="hidden" name="page" value="{{ page }}">
+                                                    <button type="submit">Accept all {{ row.group_size }}</button>
+                                                </form>
+                                            {% endif %}
+                                            <form method="post" action="{{ url_for('requests.reject_group', group_id=row.group_id) }}">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <input type="hidden" name="page" value="{{ page }}">
+                                                <button type="submit" class="secondary">Reject all {{ row.group_size }}</button>
+                                            </form>
+                                        {% elif row.status == 'pending' and row.is_group_start %}
+                                            <form method="post" action="{{ url_for('requests.withdraw_group', group_id=row.group_id) }}">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <input type="hidden" name="page" value="{{ page }}">
+                                                <button type="submit" class="secondary">Withdraw all {{ row.group_size }}</button>
+                                            </form>
+                                        {% endif %}
+                                    {% elif row.status == 'pending' and direction == 'incoming' %}
                                         {% if not row.is_expired and not row.has_conflict %}
                                             <form method="post" action="{{ url_for('requests.accept', request_id=row.request_id) }}">
                                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
