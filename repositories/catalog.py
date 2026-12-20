@@ -191,20 +191,25 @@ class CatalogRepository:
         request_id order first, like every other decision, so this cannot deadlock with an
         acceptance. One notification is sent per group and one per single request, attached
         to the lowest request_id (as services.notifications.notify_request_decisions does).
-        Returns the number of rejected requests."""
+        Requests whose period has already ended are left as they are: they can no longer be
+        accepted, so rejecting them would only send borrowers a notice about a past rental
+        (the requests page shows them as expired). The members of a group share one period, so
+        this never splits a group. Returns the number of rejected requests."""
         with self.connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT br.request_id
                 FROM public.borrow_request AS br
                 WHERE br.status = 'pending'
+                    AND br.end_at > statement_timestamp()
                     AND (br.item_id = %(item_id)s
                          OR br.request_id IN (
                              SELECT partner.request_id
                              FROM public.borrow_request AS own
                              JOIN public.request_group_member AS gm ON gm.request_id = own.request_id
                              JOIN public.request_group_member AS partner ON partner.group_id = gm.group_id
-                             WHERE own.item_id = %(item_id)s AND own.status = 'pending'))
+                             WHERE own.item_id = %(item_id)s AND own.status = 'pending'
+                                 AND own.end_at > statement_timestamp()))
                 ORDER BY br.request_id
                 FOR UPDATE OF br
                 """,

@@ -589,6 +589,21 @@ class CatalogTests(unittest.TestCase):
         page = self.client.get(response.headers["Location"]).get_data(as_text=True)
         self.assertIn("2 pending requests were rejected", page)
 
+    def test_removing_a_listing_leaves_requests_whose_period_is_over(self):
+        expired = self._past_request(self.priced, 2)
+        self._request(self.priced, 1, start_in_days=3)
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/delete")
+        self.assertEqual(self._statuses(self.priced), ["pending", "rejected"])
+        # Only the borrower of the current request is notified.
+        self.assertEqual(self._rejection_notices(self.priced), 1)
+        self.assertEqual(
+            self._scalar("SELECT status FROM public.borrow_request WHERE request_id = %s", (expired,)),
+            "pending",
+        )
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("1 pending request was rejected", page)
+
     def test_removing_a_listing_without_pending_requests_says_nothing_was_rejected(self):
         loan, _ = self._request(self.priced, 2, start_in_days=2)
         self._decided(loan, "accepted", "completed")

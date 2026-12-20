@@ -9,7 +9,7 @@ WHERE created_at >= (%(start_date)s::date::timestamp AT TIME ZONE 'Europe/Istanb
 ```
 
 No index covered `created_at`, so PostgreSQL read the whole table for every report.
-Migration `20261221120000_add_borrow_request_created_at_index.sql` adds a B-tree index on it.
+Migration `20261221130000_add_borrow_request_created_at_index.sql` adds a B-tree index on it.
 
 ## Measurement
 
