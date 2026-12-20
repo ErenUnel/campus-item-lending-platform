@@ -34,12 +34,17 @@ class NotificationRepository:
                 SELECT n.notification_id, n.kind, n.read_at IS NOT NULL AS is_read,
                        to_char(n.created_at AT TIME ZONE 'Europe/Istanbul', 'YYYY-MM-DD HH24:MI')
                            AS created_local,
-                       n.created_at, i.title AS item_title, l.loan_id
+                       n.created_at, i.title AS item_title, l.loan_id,
+                       -- A request decision of a group is one notification for the whole group.
+                       (SELECT COUNT(*) FROM public.request_group_member AS partner
+                        WHERE partner.group_id = gm.group_id) AS group_size
                 FROM public.notification AS n
                 JOIN public.account AS a ON a.account_id = n.recipient_id AND a.is_active
                 JOIN public.borrow_request AS br ON br.request_id = n.request_id
                 JOIN public.item AS i ON i.item_id = br.item_id
                 LEFT JOIN public.loan AS l ON l.request_id = n.request_id
+                LEFT JOIN public.request_group_member AS gm
+                    ON gm.request_id = n.request_id AND n.kind IN ('accepted', 'rejected')
                 WHERE n.recipient_id = %s
                 ORDER BY n.created_at DESC, n.notification_id DESC
                 LIMIT %s OFFSET %s

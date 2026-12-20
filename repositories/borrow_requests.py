@@ -134,13 +134,23 @@ class BorrowRequestRepository:
                    (br.status = 'pending'
                     AND br.end_at <= statement_timestamp()
                    ) AS is_expired,
-                   FALSE AS has_conflict
+                   FALSE AS has_conflict,
+                   gm.group_id, grp.group_size, grp.group_total, FALSE AS group_has_conflict
             FROM public.borrow_request AS br
             JOIN public.item AS i ON i.item_id = br.item_id
             JOIN public.account AS owner ON owner.account_id = i.owner_id
             LEFT JOIN public.loan AS l ON l.request_id = br.request_id
+            LEFT JOIN public.request_group_member AS gm ON gm.request_id = br.request_id
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*) AS group_size, SUM(member.total_price) AS group_total
+                FROM public.request_group_member AS gm2
+                JOIN public.borrow_request AS member ON member.request_id = gm2.request_id
+                WHERE gm2.group_id = gm.group_id
+            ) AS grp ON gm.group_id IS NOT NULL
             WHERE br.borrower_id = %s
-            ORDER BY (br.status = 'pending') DESC, br.created_at DESC, br.request_id DESC
+            -- The members of a group share status and creation time, so they stay together.
+            ORDER BY (br.status = 'pending') DESC, br.created_at DESC, gm.group_id DESC NULLS LAST,
+                     br.request_id DESC
             LIMIT %s OFFSET %s
             """,
             (borrower_id, limit, offset),
@@ -148,7 +158,8 @@ class BorrowRequestRepository:
 
     def list_incoming(self, owner_id, limit, offset):
         """Requests for the account's items. has_conflict marks pending requests whose time
-        period overlaps an open loan of the same item, so they cannot be accepted."""
+        period overlaps an open loan of the same item, so they cannot be accepted;
+        group_has_conflict marks a group with such a member."""
         return self._fetchall(
             """
             SELECT br.request_id, br.item_id, i.title AS item_title,
@@ -167,25 +178,55 @@ class BorrowRequestRepository:
                            AND open_loan.status = ANY(%s)
                            AND booked.start_at < br.end_at
                            AND booked.end_at > br.start_at
-                   )) AS has_conflict
+                   )) AS has_conflict,
+                   gm.group_id, grp.group_size, grp.group_total,
+                   (br.status = 'pending' AND COALESCE(grp.group_has_conflict, FALSE))
+                       AS group_has_conflict
             FROM public.borrow_request AS br
             JOIN public.item AS i ON i.item_id = br.item_id
             JOIN public.account AS borrower ON borrower.account_id = br.borrower_id
             LEFT JOIN public.loan AS l ON l.request_id = br.request_id
+            LEFT JOIN public.request_group_member AS gm ON gm.request_id = br.request_id
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*) AS group_size, SUM(member.total_price) AS group_total,
+                       bool_or(EXISTS (
+                           SELECT 1
+                           FROM public.borrow_request AS booked
+                           JOIN public.loan AS open_loan
+                               ON open_loan.request_id = booked.request_id
+                           WHERE booked.item_id = member.item_id
+                               AND open_loan.status = ANY(%s)
+                               AND booked.start_at < member.end_at
+                               AND booked.end_at > member.start_at
+                       )) AS group_has_conflict
+                FROM public.request_group_member AS gm2
+                JOIN public.borrow_request AS member ON member.request_id = gm2.request_id
+                WHERE gm2.group_id = gm.group_id
+            ) AS grp ON gm.group_id IS NOT NULL
             WHERE i.owner_id = %s
-            ORDER BY (br.status = 'pending') DESC, br.created_at DESC, br.request_id DESC
+            -- The members of a group share status and creation time, so they stay together.
+            ORDER BY (br.status = 'pending') DESC, br.created_at DESC, gm.group_id DESC NULLS LAST,
+                     br.request_id DESC
             LIMIT %s OFFSET %s
             """,
-            (_OPEN_LOAN_STATUSES, owner_id, limit, offset),
+            (_OPEN_LOAN_STATUSES, _OPEN_LOAN_STATUSES, owner_id, limit, offset),
         )
 
     # ------------------------------------------------------------------ decisions (update)
     def lock_request(self, request_id):
         """Lock the request row and return everything a decision needs to re-check."""
-        return self._fetchone(
+        rows = self.lock_requests([request_id])
+        return rows[0] if rows else None
+
+    def lock_requests(self, request_ids):
+        """Return what a decision needs to re-check for each request, in item_id order.
+
+        The rows are already locked by lock_request_set (decisions) or are a single request
+        (withdrawal); FOR UPDATE here only keeps that lock."""
+        return self._fetchall(
             """
             SELECT br.request_id, br.item_id, br.borrower_id, br.start_at, br.end_at,
-                   br.status, i.owner_id, i.is_listed,
+                   br.status, i.owner_id, i.is_listed, i.title AS item_title,
                    owner.is_active AS owner_active,
                    borrower.is_active AS borrower_active,
                    -- Same rule as window_covers: touching windows count as one range.
@@ -199,15 +240,18 @@ class BorrowRequestRepository:
                        ),
                        FALSE
                    ) AS is_covered,
+                   gm.group_id,
                    statement_timestamp() AS now
             FROM public.borrow_request AS br
             JOIN public.item AS i ON i.item_id = br.item_id
             JOIN public.account AS owner ON owner.account_id = i.owner_id
             JOIN public.account AS borrower ON borrower.account_id = br.borrower_id
-            WHERE br.request_id = %s
+            LEFT JOIN public.request_group_member AS gm ON gm.request_id = br.request_id
+            WHERE br.request_id = ANY(%s)
+            ORDER BY br.item_id
             FOR UPDATE OF br
             """,
-            (request_id,),
+            (request_ids,),
         )
 
     def lock_category_for_item(self, item_id):
@@ -223,17 +267,6 @@ class BorrowRequestRepository:
             (item_id,),
         )
 
-    def set_decision(self, request_id, status, decided_at):
-        return self._fetchone(
-            """
-            UPDATE public.borrow_request
-            SET status = %s, decided_at = %s
-            WHERE request_id = %s AND status = 'pending'
-            RETURNING request_id, status, decided_at
-            """,
-            (status, decided_at, request_id),
-        )
-
     def withdraw(self, request_id, borrower_id):
         return self._fetchone(
             """
@@ -245,43 +278,155 @@ class BorrowRequestRepository:
             (request_id, borrower_id),
         )
 
-    def reject_competing_requests(self, item_id, accepted_request_id, start_at, end_at, decided_at):
-        """Reject the other pending requests for the item whose time range overlaps the accepted
-        one. Rows are locked in request_id order first, the same order used when an account is
-        closed, so the two transactions cannot deadlock."""
-        params = {
-            "item_id": item_id,
-            "request_id": accepted_request_id,
-            "start_at": start_at,
-            "end_at": end_at,
-            "decided_at": decided_at,
-        }
-        with self.connection.cursor(row_factory=dict_row) as cursor:
+    def lock_request_set(self, decided_ids, is_acceptance):
+        """Lock every request a decision can change, in one request_id-ordered statement.
+
+        The set is the decided requests; for an acceptance also every pending request of the
+        same listings that overlaps a decided one (it will be rejected), and all members of
+        every group such a request belongs to (a group is rejected as a whole). Locking the
+        whole set in one ordered statement keeps two concurrent decisions from deadlocking
+        (docs/bulk_rental.md, Section 4.1). The caller holds the listings' locks, so no new
+        competing request can appear, and group membership never changes.
+
+        Returns request_id, borrower_id, status (after the lock) and group_id of each row."""
+        return self._fetchall(
+            """
+            WITH decided AS (
+                SELECT unnest(%(decided_ids)s::bigint[]) AS request_id
+            ), competing AS (
+                SELECT other.request_id
+                FROM public.borrow_request AS accepted
+                JOIN public.borrow_request AS other
+                    ON other.item_id = accepted.item_id
+                    AND other.start_at < accepted.end_at AND other.end_at > accepted.start_at
+                WHERE accepted.request_id IN (SELECT request_id FROM decided)
+                    AND %(is_acceptance)s
+                    AND other.status = 'pending'
+                    AND other.request_id NOT IN (SELECT request_id FROM decided)
+            ), lock_set AS (
+                SELECT request_id FROM decided
+                UNION
+                SELECT request_id FROM competing
+                UNION
+                SELECT partner.request_id
+                FROM competing AS c
+                JOIN public.request_group_member AS m ON m.request_id = c.request_id
+                JOIN public.request_group_member AS partner ON partner.group_id = m.group_id
+            )
+            SELECT br.request_id, br.borrower_id, br.status, gm.group_id
+            FROM public.borrow_request AS br
+            LEFT JOIN public.request_group_member AS gm ON gm.request_id = br.request_id
+            WHERE br.request_id IN (SELECT request_id FROM lock_set)
+            ORDER BY br.request_id
+            FOR UPDATE OF br
+            """,
+            {"decided_ids": list(decided_ids), "is_acceptance": is_acceptance},
+        )
+
+    def set_decisions(self, request_ids, status, decided_at):
+        return self._fetchall(
+            """
+            UPDATE public.borrow_request
+            SET status = %s, decided_at = %s
+            WHERE request_id = ANY(%s) AND status = 'pending'
+            RETURNING request_id
+            """,
+            (status, decided_at, list(request_ids)),
+        )
+
+    def reject_requests(self, request_ids, decided_at):
+        """Reject already locked pending requests; return them with their group for notices."""
+        return self._fetchall(
+            """
+            UPDATE public.borrow_request AS br
+            SET status = 'rejected', decided_at = %s
+            WHERE br.request_id = ANY(%s) AND br.status = 'pending'
+            RETURNING br.request_id, br.borrower_id,
+                (SELECT gm.group_id FROM public.request_group_member AS gm
+                 WHERE gm.request_id = br.request_id) AS group_id
+            """,
+            (decided_at, list(request_ids)),
+        )
+
+    # ------------------------------------------------------------------ groups (bulk rental)
+    def insert_group(self, request_ids):
+        """Create a group for requests inserted in this transaction. The deferred trigger
+        checks rules 1-4 (docs/bulk_rental.md, Section 3) at commit."""
+        group_id = self._fetchone(
+            "INSERT INTO public.request_group DEFAULT VALUES RETURNING group_id"
+        )["group_id"]
+        with self.connection.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT request_id
-                FROM public.borrow_request
-                WHERE item_id = %(item_id)s AND request_id <> %(request_id)s
-                    AND status = 'pending'
-                    AND start_at < %(end_at)s AND end_at > %(start_at)s
-                ORDER BY request_id
-                FOR UPDATE
+                INSERT INTO public.request_group_member (request_id, group_id)
+                SELECT unnest(%s::bigint[]), %s
                 """,
-                params,
+                (list(request_ids), group_id),
             )
-            competing = [row["request_id"] for row in cursor.fetchall()]
-            if not competing:
-                return []
-            cursor.execute(
-                """
-                UPDATE public.borrow_request
-                SET status = 'rejected', decided_at = %(decided_at)s
-                WHERE request_id = ANY(%(competing)s) AND status = 'pending'
-                RETURNING request_id, borrower_id
-                """,
-                {**params, "competing": competing},
-            )
-            return cursor.fetchall()
+        return group_id
+
+    def group_member_ids(self, group_id):
+        """The group's request IDs (membership never changes, so no lock is needed)."""
+        rows = self._fetchall(
+            """
+            SELECT request_id
+            FROM public.request_group_member
+            WHERE group_id = %s
+            ORDER BY request_id
+            """,
+            (group_id,),
+        )
+        return [row["request_id"] for row in rows]
+
+    def lock_group_items(self, group_id, owner_id):
+        """Lock the listings of the owner's group in item_id order (the item lock of every
+        decision). Returns their IDs; an empty list when the group is not the owner's."""
+        rows = self._fetchall(
+            """
+            SELECT i.item_id
+            FROM public.item AS i
+            WHERE i.owner_id = %s
+                AND i.item_id IN (
+                    SELECT br.item_id
+                    FROM public.request_group_member AS m
+                    JOIN public.borrow_request AS br ON br.request_id = m.request_id
+                    WHERE m.group_id = %s
+                )
+            ORDER BY i.item_id
+            FOR UPDATE OF i
+            """,
+            (owner_id, group_id),
+        )
+        return [row["item_id"] for row in rows]
+
+    def lock_group_members(self, group_id):
+        """Lock the members of a group in one request_id-ordered statement (withdrawal)."""
+        return self._fetchall(
+            """
+            SELECT br.request_id, br.borrower_id, br.status,
+                   borrower.is_active AS borrower_active
+            FROM public.request_group_member AS m
+            JOIN public.borrow_request AS br ON br.request_id = m.request_id
+            JOIN public.account AS borrower ON borrower.account_id = br.borrower_id
+            WHERE m.group_id = %s
+            ORDER BY br.request_id
+            FOR UPDATE OF br
+            """,
+            (group_id,),
+        )
+
+    def withdraw_group(self, group_id, borrower_id):
+        return self._fetchall(
+            """
+            UPDATE public.borrow_request AS br
+            SET status = 'withdrawn'
+            FROM public.request_group_member AS m
+            WHERE m.group_id = %s AND br.request_id = m.request_id
+                AND br.borrower_id = %s AND br.status = 'pending'
+            RETURNING br.request_id
+            """,
+            (group_id, borrower_id),
+        )
 
     # ------------------------------------------------------------------ helpers
     def _fetchone(self, query, params=()):

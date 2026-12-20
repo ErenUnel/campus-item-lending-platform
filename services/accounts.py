@@ -5,6 +5,7 @@ from psycopg.errors import UniqueViolation
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.mailer import MailDeliveryError
+from services.notifications import notify_request_decisions
 
 
 CONTACT_METHODS = {
@@ -372,8 +373,10 @@ class AccountService:
                 "This account still has loans that are awaiting pickup or not yet returned. "
                 "Finish or cancel them first.",
             )
-        for request in accounts.reject_incoming_pending_requests(account_id):
-            notifications.create(request["borrower_id"], request["request_id"], "rejected")
+        # A request group has one owner, so it is rejected as a whole: one notification each.
+        notify_request_decisions(
+            notifications, accounts.reject_incoming_pending_requests(account_id), "rejected"
+        )
         accounts.unlist_owned_items(account_id)
         accounts.set_active(account_id, False)
 

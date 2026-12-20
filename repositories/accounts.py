@@ -275,7 +275,8 @@ class AccountRepository:
         )
 
     def reject_incoming_pending_requests(self, account_id):
-        """Reject pending requests for the account's items; return them for notifications."""
+        """Reject pending requests for the account's items; return them (with their group) for
+        notifications."""
         with self.connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
                 """
@@ -283,7 +284,9 @@ class AccountRepository:
                 SET status = 'rejected', decided_at = statement_timestamp()
                 FROM public.item AS i
                 WHERE i.item_id = br.item_id AND i.owner_id = %s AND br.status = 'pending'
-                RETURNING br.request_id, br.borrower_id
+                RETURNING br.request_id, br.borrower_id,
+                    (SELECT gm.group_id FROM public.request_group_member AS gm
+                     WHERE gm.request_id = br.request_id) AS group_id
                 """,
                 (account_id,),
             )

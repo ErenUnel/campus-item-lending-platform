@@ -236,12 +236,19 @@ the item's windows. This needs PostgreSQL 14 or newer (multiranges).
 | `POST /items/<item_id>/availability` | Add a window (not in the past, no overlap; a touching window stays a separate row) |
 | `POST /items/<item_id>/availability/bulk` | Add one window per day for up to 60 days with the same daily hours; if one overlaps an existing window, none are added |
 | `POST /items/<item_id>/availability/<period_id>/edit`, `POST /items/<item_id>/availability/<period_id>/delete` | Change or remove a window; refused (`409`) if an open loan would no longer be covered by the windows |
-| `GET /items/available?start_date=…&start_time=…&end_date=…&end_time=…&category_id=…&item_id=…&q=…&page=…` | Matching windows for the time range (Q-03), 50 per page with the total number of matches. Each row shows the free slot inside the range, marks a full match and has a Request button for that slot. Mert's listing page links here with `item_id` to search one item. |
+| `GET /items/available?start_date=…&start_time=…&end_date=…&end_time=…&category_id=…&item_id=…&q=…&page=…` | Matching windows for the time range (Q-03), 50 per page with the total number of matches. Each row shows the free slot inside the range, marks a full match and has a Request button for that slot. Full-match rows also have a **Together** checkbox for bulk rental. Mert's listing page links here with `item_id` to search one item. |
 | `POST /requests` | Send a request for a time period the item's windows cover (not for one's own item, no overlapping pending request of one's own, not for a period of an open loan or while the item is overdue) |
 | `GET /requests?direction=incoming\|outgoing&page=…` | Requests for my items or sent by me, pending first, 25 per page |
 | `POST /requests/<request_id>/withdraw` | Borrower withdraws a pending request |
 | `POST /requests/<request_id>/accept` | Owner accepts; opens the loan and redirects to its timeline |
 | `POST /requests/<request_id>/reject` | Owner rejects; the borrower is notified |
+| `POST /requests/groups` | Bulk rental: send 2–10 full-match listings of one owner for the searched period as one request group; every listing passes the checks of `POST /requests`, or nothing is saved |
+| `POST /requests/groups/<group_id>/withdraw` | Borrower withdraws all requests of a pending group |
+| `POST /requests/groups/<group_id>/accept` | Owner accepts the whole group: one loan per listing, all or nothing; competing requests are rejected, a competing group as a whole |
+| `POST /requests/groups/<group_id>/reject` | Owner rejects the whole group; the borrower gets one notification |
+
+The single-request routes answer `409` for a member of a group, and another account's group
+answers `404`, like another account's request.
 
 The main menu shows **Find items**, **Requests** and **My availability** to signed-in users.
 
@@ -263,13 +270,28 @@ accepted, call `open_accepted_loan` (rejects overlapping open loans and overdue 
 the borrower, and reject and notify the other pending requests that overlap the accepted
 period. Any error rolls back all of it.
 
+Bulk rental (`20261221090000_add_request_groups.sql`, design in
+[docs/bulk_rental.md](docs/bulk_rental.md)): `request_group (group_id)` and
+`request_group_member (request_id, group_id)` tie 2–10 ordinary `borrow_request` rows together;
+`borrow_request` itself does not change. A deferred constraint trigger checks at commit that a
+group has 2–10 members with one borrower, one owner, one time period and creation time, one
+status and decision time, and different listings; membership rows cannot change. A decision
+locks the listings in `item_id` order and then, in **one** `request_id`-ordered statement, the
+decided requests, the competing pending requests and all members of their groups (the lock set
+of Section 4.1 of the design), so two acceptances whose competing requests are in one group
+cannot deadlock. Single acceptances use the same lock set. Every path that decides requests
+(decisions, competing rejections, account closing) sends one notification per group through
+`notify_request_decisions` in `services/notifications.py`. Each listing of an accepted group
+gets its own loan, so loans and reviews work per listing as before.
+
 Sample data: `python -m seeds.availability_and_requests` fills both tables on a database that
 already has accounts, categories and items (about 2,400 windows and 10,000 requests). Accepted
 requests get their loan, loan events and notifications with statuses that match the time
 period, so the data passes the checks the script runs at the end. Performance (NFR-04):
 `python -m benchmarks.nfr04_search`, results in [docs/nfr04_search_performance.md](docs/nfr04_search_performance.md).
-Tests: `tests/test_hourly_availability_and_loans.py` and `tests/test_availability_coverage.py`
-(set `DATABASE_URL`; every test rolls back its changes).
+Tests: `tests/test_hourly_availability_and_loans.py`, `tests/test_availability_coverage.py` and
+`tests/test_request_groups.py` (bulk rental; set `DATABASE_URL`; every test rolls back its
+changes).
 
 ### Cemşah Aksünger — Loans and Returns — Implemented
 
@@ -352,12 +374,19 @@ together. The design and a tested prototype are in pull request #16 (`docs/bulk_
 and the final report describes bulk rental as the designed next step. The team confirms the
 decision by approving pull requests #15 and #16.
 
+**Update (21 December): the request side of bulk rental is built** (İsmail, pull request
+"Add bulk rental requests"), following Section 4 of the design: sending, withdrawing, accepting
+and rejecting a group, the lock set, and one notification per group. Each listing of an
+accepted group keeps its own loan and its own reviews, so the loan side and the reviews work
+unchanged; the group loan actions (Section 6) and one review per group (Section 7) stay the
+next step.
+
 | Member | Features and fixes | Normalization (3NF/BCNF) | Documentation sections |
 |---|---|---|---|
 | Cemşah Aksünger (Team Leader) | End-to-end review of the full flow; review of the bulk rental design (loan side, Section 6 of the design) | `loan`, `loan_event` | Loan lifecycle, transactions and consistency (NFR-03), Q-04; demo script; assembling and submitting the final document |
 | Eren Ünel | Automated tests for the account flows; Supabase: apply the newest migrations, SMTP for verification e-mails | `account`, `contact_preference`, `pending_registration` | Final ER diagram and ER-to-table mapping; authentication and authorization; setup and run instructions; Q-01 |
 | Mert Alma | Owner earnings summary for paid rentals (raw SQL aggregate); catalog edge cases; README description updated for paid rentals | `category`, `item` | CRUD operations and their implementation; Q-02; input safety (NFR-02) |
-| İsmail Köylü | Bulk rental design document and prototype (pull request #16); search page and seed updates; NFR-04 measured again | `availability_period`, `borrow_request` (and the designed `request_group`, `request_group_member`) | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
+| İsmail Köylü | Bulk rental design document and prototype (pull request #16); bulk rental request side (groups on the search and request pages); NFR-04 measured again | `availability_period`, `borrow_request` (and the designed `request_group`, `request_group_member`) | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
 | Muhammed Ahmet Sadi Kerimi | Review of the bulk rental design (reviews and notifications, Section 7 of the design); review seed for the benchmark data (about 6,000 reviews); 360 px check (NFR-05); restore test on the final data (NFR-07) | `review`, `notification` | Project overview; complex queries section (each owner explains their own query); Q-05; NFR-05, NFR-07 |
 
 Optional, only if time remains before the code freeze: a separate JSON API for a mobile client.

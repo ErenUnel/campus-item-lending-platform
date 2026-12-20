@@ -2,6 +2,21 @@ PAGE_SIZE = 20
 MAX_PAGE = 10_000
 
 
+def notify_request_decisions(notifications, rows, kind, created_at=None):
+    """Notify the borrowers of decided requests: one notification per request group and one per
+    single request (docs/bulk_rental.md, Section 7).
+
+    rows have request_id, borrower_id and group_id (None for a single request). A group's
+    notification is attached to its lowest request_id. Returns how many were created."""
+    first_rows = {}
+    for row in sorted(rows, key=lambda row: row["request_id"]):
+        key = ("request", row["request_id"]) if row["group_id"] is None else ("group", row["group_id"])
+        first_rows.setdefault(key, row)
+    for row in first_rows.values():
+        notifications.create(row["borrower_id"], row["request_id"], kind, created_at)
+    return len(first_rows)
+
+
 class NotificationError(Exception):
     def __init__(self, code, message):
         super().__init__(message)
