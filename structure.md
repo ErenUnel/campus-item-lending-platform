@@ -195,6 +195,7 @@ least two active student accounts, and set `DATABASE_URL` to the demo database. 
 `--items` for a smaller sample or `--seed` for different repeatable data. The script requires
 empty catalog tables. After applying the remaining migrations, run
 `python -m seeds.availability_and_requests`. It attaches windows and requests to the sample items.
+Finally run `python -m seeds.reviews` for about 6,000 reviews of the completed loans.
 
 For the demonstration, use `python -m seeds.demo_data` instead. Apply all migrations to an empty
 database and set `DATABASE_URL` and `DEMO_PASSWORD` first. It adds five accounts (one
@@ -304,6 +305,13 @@ To notify a request decision (İsmail), call
 `NotificationRepository(connection).create(recipient_id, request_id, "accepted" | "rejected")`
 on the acceptance or rejection transaction's connection, so the notification commits together
 with the decision. Loan transitions keep using `repositories/loan_notifications.py`.
+
+Sample data: after `python -m seeds.availability_and_requests`, run `python -m seeds.reviews`
+(`--reviews 6000`, `--seed 302`). On the benchmark data (about 3,500 completed loans) it writes
+6,000 reviews: each owner and borrower reviews a loan at most once, ratings lean positive but
+every account keeps a fixed standing, so Q-05 averages range from about 2.5 to 4.9, and every
+review is dated after its loan was completed. The script refuses to run when `review` has rows
+and commits only if its checks pass.
 
 Configuration and backups (NFR-07): copy [`.env.example`](.env.example) to `.env` for the
 required settings, and follow [docs/backup_restore.md](docs/backup_restore.md) to back up,
