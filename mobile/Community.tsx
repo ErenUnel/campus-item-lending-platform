@@ -10,7 +10,7 @@ type Profile = { full_name: string; overall_rating: number | null; review_count:
   ratings: { role: string; average_rating: string | null; review_count: number }[];
   received_reviews: (Review & { author_name: string; item_title: string; reviewed_role: string })[] };
 type Notice = { notification_id: string; item_title: string; kind: string; is_read: boolean;
-  created_at: string; loan_id: string | null };
+  created_at: string; loan_id: string | null; group_size: number | null };
 
 function Stars({ review }: { review: Review }) {
   return <>
@@ -81,7 +81,7 @@ export function Notifications() {
       {data.items.map(n => {
         const path = '/notifications/' + n.notification_id;
         return <View key={n.notification_id} style={s.card}>
-          <Text style={s.bold}>{!n.is_read && '● '}{n.item_title}</Text>
+          <Text style={s.bold}>{!n.is_read && '● '}{n.item_title}{n.group_size ? ' ve ' + (n.group_size - 1) + ' ilan daha' : ''}</Text>
           <Text style={s.label}>{messages[n.kind]}</Text>
           <Text style={s.body}>{stamp(n.created_at)}</Text>
           {n.loan_id && <Action label="Ödüncü aç" path={path + '/open'} dest={r => '/loans/' + r.loan_id} />}

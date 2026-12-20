@@ -15,7 +15,7 @@ A Flask web application where university students lend, borrow and rent items (c
 | Cemşah Aksünger (Team Leader) | 150230067 | Loans, returns, consistency | loan, loan_event |
 | Eren Ünel | 150230083 | Accounts, authentication | account, contact_preference |
 | Mert Alma | 150230041 | Catalog, categories, paid rentals | category, item |
-| İsmail Köylü | 150230306 | Availability, requests | availability_period, borrow_request |
+| İsmail Köylü | 150230306 | Availability, requests, bulk rental requests | availability_period, borrow_request, request_group, request_group_member |
 | Muhammed Ahmet Sadi Kerimi | 150230319 | Reviews, notifications | review, notification |
 
 ## Project status

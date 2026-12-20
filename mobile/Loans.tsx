@@ -9,7 +9,7 @@ type Late = { loan_id: string; item_title: string; lender_name: string; borrower
   lender_id: string; borrower_id: string; status: string; end_at: string; overdue_minutes: number;
   last_action: string; last_action_at: string | null };
 type Timeline = HistoryRow & { owner_id: string; borrower_id: string; pickup_in_window: boolean;
-  other_party_email: string | null; total_price: string | null; is_expired: boolean;
+  other_party_email: string | null; other_party_phone: string | null; total_price: string | null; is_expired: boolean;
   actions: string[]; events: { event_id: string; actor_id: string; occurred_at: string; to_status: string }[] };
 
 export function Requests() {
@@ -38,7 +38,7 @@ export function Requests() {
           {item.expired && <Text style={s.body}>Süresi geçti</Text>}
           {item.conflict && <Text style={s.body}>Onaylanmış bir taleple çakışıyor.</Text>}
           {item.loan_id && <Link label="Ödünç detayları" to={'/loans/' + item.loan_id} />}
-          {item.status === 'pending' && (incoming ? <>
+          {item.group_id ? <GroupActions item={item} incoming={incoming} /> : item.status === 'pending' && (incoming ? <>
             {!item.expired && !item.conflict && <Action primary label="Kabul et" path={path + '/accept'}
               warning={item.title + ' için çakışan diğer talepler otomatik reddedilecek.'}
               dest={r => '/loans/' + r.loan_id} message="Talep kabul edildi." />}
@@ -48,6 +48,26 @@ export function Requests() {
       })}
       <Pages data={data} />
     </>}</Resource>
+  </>;
+}
+
+// Bulk rental: a group is decided or withdrawn as a whole, with the buttons on its first row.
+function GroupActions({ item, incoming }: { item: Sent; incoming: boolean }) {
+  const path = '/requests/groups/' + item.group_id;
+  const size = item.group_size ?? 0;
+  return <>
+    <Text style={s.badge}>{size} ilanlık grup · toplam {money(item.group_total)}</Text>
+    {item.status === 'pending' && (!item.group_start ?
+      <Text style={s.body}>Bu talep bir grubun parçası. Grubun işlemleri grubun ilk talebinde.</Text> :
+      incoming ? <>
+        {item.group_conflict && <Text style={s.body}>Gruptaki bir ilan onaylanmış bir taleple çakışıyor.</Text>}
+        {!item.expired && !item.group_conflict && <Action primary label={'Hepsini kabul et (' + size + ')'}
+          path={path + '/accept'} message={size + ' talep kabul edildi. Her ilan için ödünç açıldı.'}
+          warning={item.owner + ' · ' + size + ' ilan birlikte kabul edilecek. Çakışan diğer talepler otomatik reddedilecek.'} />}
+        <Action label={'Hepsini reddet (' + size + ')'} path={path + '/reject'}
+          message={size + ' talep reddedildi.'} warning={item.owner + ' · ' + size + ' ilan birlikte reddedilecek.'} />
+      </> : <Action label={'Hepsini geri çek (' + size + ')'} path={path + '/withdraw'}
+        message={size + ' talep geri çekildi.'} warning={size + ' ilan · ' + range(item)} />)}
   </>;
 }
 
@@ -101,7 +121,7 @@ export function Loan() {
       <Text style={s.price}>{money(loan.total_price)}{loan.total_price && ' · Teslimde ödenir'}</Text>
       <Link label={loan.other_party_name + ' · Puanlar'} to={'/accounts/' + loan.other_party_id + '/ratings'} />
       {['awaiting_pickup', 'active', 'return_reported'].includes(loan.status) &&
-        <Text selectable style={s.body}>{loan.other_party_email ?? 'Teslim noktasında buluşun.'}</Text>}
+        <Text selectable style={s.body}>{loan.other_party_email ?? loan.other_party_phone ?? 'Teslim noktasında buluşun.'}</Text>}
       {loan.status === 'awaiting_pickup' && !loan.pickup_in_window &&
         <Text style={s.body}>{loan.is_expired ? 'Teslim süresi geçti.' : 'Teslim başlangıcı · ' + stamp(loan.start_at)}</Text>}
     </View>

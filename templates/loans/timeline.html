@@ -32,6 +32,8 @@
         {% if loan.status in ('awaiting_pickup', 'active', 'return_reported') %}
             {% if loan.other_party_email %}
                 <p>Contact: <a href="mailto:{{ loan.other_party_email }}">{{ loan.other_party_email }}</a></p>
+            {% elif loan.other_party_phone %}
+                <p>Phone: <a href="tel:{{ loan.other_party_phone }}">{{ loan.other_party_phone }}</a></p>
             {% else %}
                 <p class="muted">{{ loan.other_party_name }} prefers to meet at the item's pickup location.</p>
             {% endif %}

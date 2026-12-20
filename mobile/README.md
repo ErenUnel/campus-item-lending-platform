@@ -7,7 +7,7 @@ the same service transactions, authorization checks and price calculations as Fl
 | --- | --- |
 | Keşfet | Keyword, category, listing and time filters, full and partial matches, total price, request confirmation |
 | Katalog | Categories, listing search, sorting, price and condition filters, details and price examples |
-| Talepler | Incoming and outgoing requests, decisions, withdrawal, pickup, cancellation, return and reviews |
+| Talepler | Incoming and outgoing requests, decisions, withdrawal, grouped requests decided or withdrawn together, pickup, cancellation, return and reviews |
 | Bildirim | Unread badge, open related loan, mark read, mark all read and delete |
 | Hesabım | Profile, contact preference, account closure, ratings, loan history and overdue queue |
 | Hesabım (student) | Create, edit, publish, unlist or remove listings, manage single and repeated time windows |
@@ -60,7 +60,7 @@ POST bodies use JSON objects with string values matching the Flask form names.
 | Profile | /account, /account/history | /account/edit, /account/close |
 | Catalog | /categories, /items, /items/mine, /items/new, /items/{id}, /items/{id}/edit | /items, /items/{id}/{edit,list,unlist,delete} |
 | Availability | /availability/mine, /items/{id}/availability | /items/{id}/availability with no suffix, /bulk, /{period_id}/edit or /{period_id}/delete |
-| Requests | /requests | /requests/{id}/accept, /requests/{id}/reject |
+| Requests | /requests | /requests/{id}/accept, /requests/{id}/reject, /requests/groups/{id}/{accept,reject,withdraw} |
 | Loans | /loans/overdue, /loans/{id} | /loans/{id}/{pickup,cancel,report-return,confirm-return} |
 | Reviews | /loans/{id}/reviews, /accounts/{id}/ratings | /loans/{id}/reviews, /reviews/{id}/{edit,delete} |
 | Notifications | /notifications, /notifications/count | /notifications/read-all, /notifications/{id}/{open,read,delete} |
@@ -69,6 +69,12 @@ POST bodies use JSON objects with string values matching the Flask form names.
 Use Istanbul dates (YYYY-MM-DD) and times (HH:MM). IDs and non-null prices are strings.
 A null price means free, sent as `"free"` in expected_price. A partial result has
 `full: false`. Confirm its returned interval before submitting.
+
+Requests sent together from the web search page form a group. Request rows carry
+`group_id` (null for a single request), `group_size`, `group_total`, `group_conflict`
+and `group_start`, which marks the row that shows the group's actions. Single-request
+actions answer 409 for a member. Group accept returns `loan_ids`, `members` and
+`rejected`; group reject and withdraw return `members`. Notifications carry `group_size`.
 
 ## Checks
 
