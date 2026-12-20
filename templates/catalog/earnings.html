@@ -6,7 +6,7 @@
     <a href="{{ url_for('catalog.my_items') }}">My listings</a>
     <a href="{{ url_for('requests.index', direction='incoming') }}">Requests for my items</a>
 </p>
-<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup. Rejected and withdrawn requests and cancelled loans are not counted.</p>
+<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup, so a loan counts as earned once it is picked up. Rejected and withdrawn requests, cancelled loans and pending requests whose period has passed are not counted.</p>
 
 <form class="stacked-form" method="get" action="{{ url_for('catalog.earnings') }}">
     <p class="muted">Show only rentals that start in a date range. Leave a date empty to keep that side open.</p>
@@ -19,8 +19,8 @@
 </form>
 
 <dl class="loan-summary">
-        <div><dt>Earned</dt><dd>{{ total.earned | format_price }}</dd><dd class="muted">{{ total.earned_count }} completed {{ 'loan' if total.earned_count == 1 else 'loans' }}</dd></div>
-        <div><dt>Booked</dt><dd>{{ total.booked | format_price }}</dd><dd class="muted">{{ total.booked_count }} open {{ 'loan' if total.booked_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Earned</dt><dd>{{ total.earned | format_price }}</dd><dd class="muted">{{ total.earned_count }} picked-up {{ 'loan' if total.earned_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Booked</dt><dd>{{ total.booked | format_price }}</dd><dd class="muted">{{ total.booked_count }} {{ 'loan' if total.booked_count == 1 else 'loans' }} awaiting pickup</dd></div>
         <div><dt>Pending</dt><dd>{{ total.pending | format_price }}</dd><dd class="muted">{{ total.pending_count }} {{ 'request' if total.pending_count == 1 else 'requests' }} to decide</dd></div>
 </dl>
 

@@ -130,12 +130,13 @@ class CatalogRepository:
         )
 
     def my_items(self, owner_id, limit, offset):
-        # pending_count: requests still waiting for the owner's decision on each listing,
-        # served by borrow_request_item_id_times_idx (item_id is its first column).
+        # pending_count: requests the owner can still decide (pending, period not over) on
+        # each listing, served by borrow_request_item_id_times_idx (item_id comes first).
         return self._fetch(
             "SELECT " + _ITEM_COLUMNS + """,
                 (SELECT COUNT(*) FROM public.borrow_request AS br
-                 WHERE br.item_id = i.item_id AND br.status = 'pending') AS pending_count
+                 WHERE br.item_id = i.item_id AND br.status = 'pending'
+                   AND br.end_at > statement_timestamp()) AS pending_count
             """ + _ITEM_FROM + " WHERE i.owner_id = %s ORDER BY i.item_id DESC LIMIT %s OFFSET %s",
             (owner_id, limit, offset), many=True,
         )
@@ -257,10 +258,12 @@ class CatalogRepository:
         start_date and end_date (inclusive Istanbul dates, each optional) keep only the
         rentals that start in that range, like Q-02 does for the date a request was sent.
 
-        A request counts as earned when its loan is completed, as booked while the loan is
-        awaiting pickup or out, and as pending while the owner has not decided. Rejected and
-        withdrawn requests and cancelled loans earn nothing and are left out, as are free
-        requests (total_price NULL). The total row has is_total = TRUE.
+        Payment is settled at pickup, so a request counts as earned once its loan is picked up
+        (active, return reported or completed), as booked while the loan awaits pickup, and as
+        pending while the owner can still decide it. A pending request whose period has ended
+        can no longer be accepted (services.borrow_requests), so it is left out, like rejected
+        and withdrawn requests, cancelled loans and free requests (total_price NULL).
+        The total row has is_total = TRUE.
         """
         return self._fetch(
             """
@@ -268,14 +271,15 @@ class CatalogRepository:
                 GROUPING(i.item_id) = 1 AS is_total,
                 i.item_id,
                 i.title,
-                COUNT(*) FILTER (WHERE l.status = 'completed') AS earned_count,
-                COALESCE(SUM(br.total_price) FILTER (WHERE l.status = 'completed'), 0) AS earned,
                 COUNT(*) FILTER (
-                    WHERE l.status IN ('awaiting_pickup', 'active', 'return_reported')
-                ) AS booked_count,
+                    WHERE l.status IN ('active', 'return_reported', 'completed')
+                ) AS earned_count,
                 COALESCE(SUM(br.total_price) FILTER (
-                    WHERE l.status IN ('awaiting_pickup', 'active', 'return_reported')
-                ), 0) AS booked,
+                    WHERE l.status IN ('active', 'return_reported', 'completed')
+                ), 0) AS earned,
+                COUNT(*) FILTER (WHERE l.status = 'awaiting_pickup') AS booked_count,
+                COALESCE(SUM(br.total_price) FILTER (WHERE l.status = 'awaiting_pickup'), 0)
+                    AS booked,
                 COUNT(*) FILTER (WHERE br.status = 'pending') AS pending_count,
                 COALESCE(SUM(br.total_price) FILTER (WHERE br.status = 'pending'), 0) AS pending
             FROM public.item AS i
@@ -285,6 +289,7 @@ class CatalogRepository:
                 AND br.total_price IS NOT NULL
                 AND br.status IN ('pending', 'accepted')
                 AND l.status IS DISTINCT FROM 'cancelled'
+                AND (br.status <> 'pending' OR br.end_at > statement_timestamp())
                 AND (%(start_date)s::date IS NULL
                      OR br.start_at >= (%(start_date)s::date::timestamp AT TIME ZONE 'Europe/Istanbul'))
                 AND (%(end_date)s::date IS NULL

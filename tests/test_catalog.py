@@ -407,15 +407,28 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_earnings_sum_paid_requests_by_state(self):
-        # ₺10/hour: completed 2 h, active 3 h, pending 1 h; rejected and cancelled ones and
-        # free or other owners' requests are not counted.
+        # ₺10/hour. Payment is settled at pickup, so picked-up loans are earned: completed 2 h
+        # and active 3 h (₺50). Awaiting pickup 6 h is booked (₺60), pending 1 h is pending
+        # (₺10). Rejected (4 h), cancelled (7 h), an expired pending request (8 h), free and
+        # other owners' requests are not counted.
         completed, _ = self._request(self.priced, 2, start_in_days=2)
         active, _ = self._request(self.priced, 3, start_in_days=3)
+        awaiting, _ = self._request(self.priced, 6, start_in_days=7)
         self._request(self.priced, 1, start_in_days=4)
         rejected, _ = self._request(self.priced, 4, start_in_days=5)
-        cancelled, _ = self._request(self.priced, 5, start_in_days=6)
+        cancelled, _ = self._request(self.priced, 7, start_in_days=6)
+        # A pending request whose period is over: it can no longer be accepted.
+        self.cur.execute(
+            """
+            INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at, created_at)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (self.priced, self.borrower, self.now - timedelta(days=2),
+             self.now - timedelta(days=2) + timedelta(hours=8), self.now - timedelta(days=3)),
+        )
         self._decided(completed, "accepted", "completed")
         self._decided(active, "accepted", "active")
+        self._decided(awaiting, "accepted", "awaiting_pickup")
         self._decided(rejected, "rejected")
         self._decided(cancelled, "accepted", "cancelled")
         self._request(self.free, 2)
@@ -426,11 +439,15 @@ class CatalogTests(unittest.TestCase):
         response = self._get("/items/earnings")
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        for text in ("₺20.00", "₺30.00", "₺10.00", "1 completed loan", "1 open loan",
+        for text in ("₺50.00", "₺60.00", "₺10.00", "2 picked-up loans", "1 loan awaiting pickup",
                      "1 request to decide", "Zz Priced Microscope"):
             self.assertIn(text, page)
-        for text in ("₺40.00", "₺50.00", "Zz Free Ruler", "Zz Other Owner Tent"):
+        for text in ("₺40.00", "₺70.00", "₺80.00", "₺90.00", "Zz Free Ruler", "Zz Other Owner Tent"):
             self.assertNotIn(text, page)
+
+        # My listings counts only the requests the owner can still decide.
+        listings = self._get("/items/mine").get_data(as_text=True)
+        self.assertIn("1 pending request</a> waiting for your decision", listings)
 
     def test_earnings_date_range_keeps_rentals_starting_in_it(self):
         # ₺10/hour: completed in 2 days (2 h), active in 3 days (3 h), pending in 4 days (1 h).
@@ -446,13 +463,14 @@ class CatalogTests(unittest.TestCase):
         # Only the rental that starts on day 3 (Istanbul date).
         page = self._get(f"/items/earnings?start_date={day(3)}&end_date={day(3)}").get_data(as_text=True)
         self.assertIn("₺30.00", page)
-        self.assertIn("0 completed loans", page)
+        self.assertIn("1 picked-up loan", page)
+        self.assertIn("0 loans awaiting pickup", page)
         self.assertIn("0 requests to decide", page)
         self.assertNotIn("₺20.00", page)
         # An open start keeps everything up to the end date.
         page = self._get(f"/items/earnings?end_date={day(3)}").get_data(as_text=True)
-        self.assertIn("₺20.00", page)
-        self.assertIn("₺30.00", page)
+        self.assertIn("₺50.00", page)
+        self.assertIn("2 picked-up loans", page)
         self.assertIn("0 requests to decide", page)
         # A range without rentals.
         page = self._get(f"/items/earnings?start_date={day(30)}").get_data(as_text=True)
