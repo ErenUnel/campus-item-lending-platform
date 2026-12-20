@@ -5,6 +5,7 @@ Run first, on an empty schema, before the other seed scripts:
     python -m seeds.accounts [--accounts 200] [--seed 302]
     python -m seeds.catalog
     python -m seeds.availability_and_requests
+    python -m seeds.reviews
 
 Every account gets its contact_preference row in the same transaction (the deferred trigger
 requires it). Names come from fixed Turkish name lists, student numbers follow the ITU format
