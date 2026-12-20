@@ -14,8 +14,9 @@ def csrf_token():
     return token
 
 
-def validate_csrf_token():
+def validate_csrf_token(received=None):
     expected = session.get(_SESSION_KEY)
-    received = request.form.get("csrf_token", "")
+    if received is None:
+        received = request.form.get("csrf_token", "")
     if not expected or not secrets.compare_digest(expected.encode(), received.encode()):
         abort(403, description="This form could not be verified. Reopen the page and try again.")

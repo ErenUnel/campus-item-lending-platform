@@ -28,3 +28,8 @@ Flask renders the loan timeline and overdue queue as Jinja pages. Loan actions u
 forms with a hidden CSRF token and redirect back to the timeline after submission.
 See [local setup](structure.md#local-development), [the shared form conventions](structure.md#browser-routes-and-forms),
 and [the implemented loan routes](structure.md#loan-pages-and-actions).
+
+## Mobile client
+
+The [Expo / React Native client](mobile/README.md) uses the Flask JSON API under
+`/api/v1` for registration, listings, availability, borrowing, returns, ratings, notifications and administration.
