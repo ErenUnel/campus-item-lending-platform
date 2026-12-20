@@ -73,7 +73,7 @@ Choose migration timestamps so referenced tables are created before their foreig
 |---|---|---|---|
 | Eren Ünel (in the repo) | `accounts.py` | `q01_account_loan_history.sql` | `20261129200000_create_account_and_contact_preference.sql` |
 | Mert Alma (in the repo) | `catalog.py` | `q02_category_demand.sql` | `20261129201000_create_category_and_item.sql`, `20261211100000_add_hourly_price.sql` |
-| İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql` |
+| İsmail Köylü (in the repo) | `availability.py`, `borrow_requests.py` | `q03_available_items.sql` | `20261129202000_create_availability_period_and_borrow_request.sql`, `20261221090000_add_request_groups.sql` |
 | Cemşah Aksünger (in the repo) | `loans.py`, `repositories/loan_notifications.py` | `q04_overdue_loans.sql` | `20261129205600_create_loan_and_loan_event.sql` |
 | Muhammed Ahmet Sadi Kerimi (in the repo) | `reviews.py`, `notifications.py` | `q05_profile_ratings_by_role.sql` | `20261201190000_create_review_and_notification.sql` |
 
@@ -386,7 +386,7 @@ next step.
 | Cemşah Aksünger (Team Leader) | End-to-end review of the full flow; review of the bulk rental design (loan side, Section 6 of the design) | `loan`, `loan_event` | Loan lifecycle, transactions and consistency (NFR-03), Q-04; demo script; assembling and submitting the final document |
 | Eren Ünel | Automated tests for the account flows; Supabase: apply the newest migrations, SMTP for verification e-mails | `account`, `contact_preference`, `pending_registration` | Final ER diagram and ER-to-table mapping; authentication and authorization; setup and run instructions; Q-01 |
 | Mert Alma | Owner earnings summary for paid rentals (raw SQL aggregate); catalog edge cases; README description updated for paid rentals | `category`, `item` | CRUD operations and their implementation; Q-02; input safety (NFR-02) |
-| İsmail Köylü | Bulk rental design document and prototype (pull request #16); bulk rental request side (groups on the search and request pages); NFR-04 measured again | `availability_period`, `borrow_request` (and the designed `request_group`, `request_group_member`) | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
+| İsmail Köylü | Bulk rental design document and prototype (pull request #16); bulk rental request side (groups on the search and request pages); NFR-04 measured again | `availability_period`, `borrow_request`, `request_group`, `request_group_member` (built for bulk rental) | Flask architecture and the full route list with each route's database work; FR-05, FR-06, Q-03, NFR-04 |
 | Muhammed Ahmet Sadi Kerimi | Review of the bulk rental design (reviews and notifications, Section 7 of the design); review seed for the benchmark data (about 6,000 reviews); 360 px check (NFR-05); restore test on the final data (NFR-07) | `review`, `notification` | Project overview; complex queries section (each owner explains their own query); Q-05; NFR-05, NFR-07 |
 
 Optional, only if time remains before the code freeze: a separate JSON API for a mobile client.
