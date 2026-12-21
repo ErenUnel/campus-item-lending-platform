@@ -191,25 +191,23 @@ class CatalogRepository:
         request_id order first, like every other decision, so this cannot deadlock with an
         acceptance. One notification is sent per group and one per single request, attached
         to the lowest request_id (as services.notifications.notify_request_decisions does).
-        Requests whose period has already ended are left as they are: they can no longer be
-        accepted, so rejecting them would only send borrowers a notice about a past rental
-        (the requests page shows them as expired). The members of a group share one period, so
-        this never splits a group. Returns the number of rejected requests."""
+        The notification kind is 'listing_removed', so borrowers see that the listing is gone
+        rather than that the owner turned them down. Requests whose period has already ended
+        are rejected too, so no request of a removed listing stays pending.
+        Returns the number of rejected requests."""
         with self.connection.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT br.request_id
                 FROM public.borrow_request AS br
                 WHERE br.status = 'pending'
-                    AND br.end_at > statement_timestamp()
                     AND (br.item_id = %(item_id)s
                          OR br.request_id IN (
                              SELECT partner.request_id
                              FROM public.borrow_request AS own
                              JOIN public.request_group_member AS gm ON gm.request_id = own.request_id
                              JOIN public.request_group_member AS partner ON partner.group_id = gm.group_id
-                             WHERE own.item_id = %(item_id)s AND own.status = 'pending'
-                                 AND own.end_at > statement_timestamp()))
+                             WHERE own.item_id = %(item_id)s AND own.status = 'pending'))
                 ORDER BY br.request_id
                 FOR UPDATE OF br
                 """,
@@ -231,7 +229,7 @@ class CatalogRepository:
             ), notified AS (
                 INSERT INTO public.notification (recipient_id, request_id, kind, created_at)
                 SELECT DISTINCT ON (group_id IS NULL, COALESCE(group_id, request_id))
-                    borrower_id, request_id, 'rejected', decided_at
+                    borrower_id, request_id, 'listing_removed', decided_at
                 FROM rejected
                 ORDER BY group_id IS NULL, COALESCE(group_id, request_id), request_id
                 RETURNING 1
@@ -252,6 +250,21 @@ class CatalogRepository:
             """,
             (item_id,),
         )["pending"]
+
+    def has_open_loans(self, item_id):
+        """Loans of the listing that are not over yet: awaiting pickup, out, or returned but
+        not confirmed (the same statuses that block closing an account)."""
+        return self._fetch(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM public.loan AS l
+                JOIN public.borrow_request AS br ON br.request_id = l.request_id
+                WHERE br.item_id = %s
+                  AND l.status IN ('awaiting_pickup', 'active', 'return_reported')
+            ) AS has_open
+            """,
+            (item_id,),
+        )["has_open"]
 
     def has_request_history(self, item_id):
         return self._fetch(

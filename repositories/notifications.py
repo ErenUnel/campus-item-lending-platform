@@ -44,7 +44,7 @@ class NotificationRepository:
                 JOIN public.item AS i ON i.item_id = br.item_id
                 LEFT JOIN public.loan AS l ON l.request_id = n.request_id
                 LEFT JOIN public.request_group_member AS gm
-                    ON gm.request_id = n.request_id AND n.kind IN ('accepted', 'rejected')
+                    ON gm.request_id = n.request_id AND n.kind IN ('accepted', 'rejected', 'listing_removed')
                 WHERE n.recipient_id = %s
                 ORDER BY n.created_at DESC, n.notification_id DESC
                 LIMIT %s OFFSET %s

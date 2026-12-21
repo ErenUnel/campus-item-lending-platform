@@ -67,7 +67,8 @@ export function Ratings() {
 }
 
 const messages: Values = {
-  accepted: 'Talebin kabul edildi.', rejected: 'Talebin reddedildi.', pickup: 'Teslim onaylandı.',
+  accepted: 'Talebin kabul edildi.', rejected: 'Talebin reddedildi.',
+  listing_removed: 'İlan kaldırıldığı için talebin reddedildi.', pickup: 'Teslim onaylandı.',
   return_reported: 'İade bildirildi. Lütfen iadeyi onayla.', returned: 'İade onaylandı. Şimdi yorum bırakabilirsin.',
   cancelled: 'Ödünç iptal edildi.',
 };

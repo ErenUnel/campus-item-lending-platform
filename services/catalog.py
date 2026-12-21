@@ -271,10 +271,20 @@ class CatalogService:
         """Remove a listing: (deleted, rejected).
 
         A listing without requests is deleted. One with request history is kept (unlisted) for
-        that history, and its pending requests are rejected; rejected is how many."""
+        that history, and its pending requests are rejected; rejected is how many. A listing
+        with an open loan cannot be removed, like an account with open loans cannot be closed:
+        the borrower still expects the item, so the owner cancels or finishes the loan first."""
         with self.transaction() as repo:
             self._actor(repo, account_id, role="student", lock=True)
+            # The item lock comes first, as in every request decision, so a request cannot be
+            # accepted between this check and the removal.
             self._owned_item(repo, item_id, account_id, lock=True)
+            if repo.has_open_loans(item_id):
+                raise CatalogError(
+                    409,
+                    "This listing has loans that are awaiting pickup or not yet returned. "
+                    "Cancel the loans awaiting pickup and finish the others before removing it.",
+                )
             if repo.has_request_history(item_id):
                 repo.set_item_listed(item_id, False)
                 return False, repo.reject_pending_requests(item_id)

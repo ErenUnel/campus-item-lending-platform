@@ -569,7 +569,7 @@ class CatalogTests(unittest.TestCase):
             """
             SELECT COUNT(*) FROM public.notification AS n
             JOIN public.borrow_request AS br USING (request_id)
-            WHERE br.item_id = %s AND n.kind = 'rejected' AND n.recipient_id = br.borrower_id
+            WHERE br.item_id = %s AND n.kind = 'listing_removed' AND n.recipient_id = br.borrower_id
             """,
             (item_id,),
         )
@@ -589,20 +589,49 @@ class CatalogTests(unittest.TestCase):
         page = self.client.get(response.headers["Location"]).get_data(as_text=True)
         self.assertIn("2 pending requests were rejected", page)
 
-    def test_removing_a_listing_leaves_requests_whose_period_is_over(self):
-        expired = self._past_request(self.priced, 2)
+    def test_removing_a_listing_closes_every_pending_request_with_a_removal_notice(self):
+        # A request whose period is over is rejected too, so none of them stays pending.
+        self._past_request(self.priced, 2)
         self._request(self.priced, 1, start_in_days=3)
         self._as(self.owner)
         response = self._post(f"/items/{self.priced}/delete")
-        self.assertEqual(self._statuses(self.priced), ["pending", "rejected"])
-        # Only the borrower of the current request is notified.
-        self.assertEqual(self._rejection_notices(self.priced), 1)
-        self.assertEqual(
-            self._scalar("SELECT status FROM public.borrow_request WHERE request_id = %s", (expired,)),
-            "pending",
-        )
+        self.assertEqual(self._statuses(self.priced), ["rejected", "rejected"])
+        self.assertEqual(self._rejection_notices(self.priced), 2)
         page = self.client.get(response.headers["Location"]).get_data(as_text=True)
-        self.assertIn("1 pending request was rejected", page)
+        self.assertIn("2 pending requests were rejected", page)
+        # The borrower is told that the listing was removed, not that the owner said no.
+        self._as(self.borrower)
+        inbox = self._get("/notifications").get_data(as_text=True)
+        self.assertIn("was rejected because the listing was removed.", inbox)
+        self.assertNotIn("Zz Priced Microscope</strong> was rejected.", inbox)
+
+    def test_a_listing_with_an_open_loan_cannot_be_removed(self):
+        for loan_status in ("awaiting_pickup", "active", "return_reported"):
+            with self.subTest(loan_status=loan_status):
+                item = self._item(f"Zz Open Loan {loan_status}", "good", price=Decimal("3.00"))
+                accepted, _ = self._request(item, 2, start_in_days=2)
+                self._decided(accepted, "accepted", loan_status)
+                pending, _ = self._request(item, 1, start_in_days=5)
+                self._as(self.owner)
+                response = self._post(f"/items/{item}/delete")
+                self.assertEqual(response.status_code, 409)
+                self.assertIn("Cancel the loans awaiting pickup", response.get_data(as_text=True))
+                # Nothing changed: still listed, the other request still pending.
+                self.assertTrue(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (item,)))
+                self.assertEqual(
+                    self._scalar("SELECT status FROM public.borrow_request WHERE request_id = %s", (pending,)),
+                    "pending",
+                )
+
+    def test_a_listing_whose_loans_are_over_can_be_removed(self):
+        for loan_status in ("completed", "cancelled"):
+            with self.subTest(loan_status=loan_status):
+                item = self._item(f"Zz Closed Loan {loan_status}", "good")
+                accepted, _ = self._request(item, 2, start_in_days=2)
+                self._decided(accepted, "accepted", loan_status)
+                self._as(self.owner)
+                self.assertEqual(self._post(f"/items/{item}/delete").status_code, 303)
+                self.assertFalse(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (item,)))
 
     def test_removing_a_listing_without_pending_requests_says_nothing_was_rejected(self):
         loan, _ = self._request(self.priced, 2, start_in_days=2)
@@ -657,10 +686,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual({status for _, status in self.cur.fetchall()}, {"rejected"})
         # One notification for the group (on its first request) and one for the single request.
         self.cur.execute(
-            "SELECT request_id FROM public.notification WHERE kind = 'rejected' AND request_id = ANY(%s)",
+            "SELECT request_id FROM public.notification WHERE kind = 'listing_removed' AND request_id = ANY(%s)",
             (members + [single],),
         )
         self.assertEqual(sorted(row[0] for row in self.cur.fetchall()), sorted([min(members), single]))
+        self._as(self.borrower)
+        inbox = self._get("/notifications").get_data(as_text=True)
+        self.assertIn("and 1 other listing was rejected because one of these listings was removed.", inbox)
 
     def test_owner_unlist_keeps_pending_requests_and_says_so(self):
         self._request(self.priced, 1, start_in_days=2)
