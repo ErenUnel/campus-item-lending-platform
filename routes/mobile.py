@@ -343,7 +343,8 @@ def _catalog_routes(api, catalog, availability):
 
     @api.post(item_path + "/delete")
     def remove(item_id):
-        return {"deleted": catalog.remove_item(_actor(), item_id)}
+        deleted, _rejected = catalog.remove_item(_actor(), item_id)
+        return {"deleted": deleted}
 
     @api.get("/availability/mine")
     def my_windows():

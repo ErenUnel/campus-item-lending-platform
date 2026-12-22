@@ -4,6 +4,8 @@
         Your request for <strong>{{ item_title }}</strong>{{ others }} was accepted.
     {%- elif kind == 'rejected' -%}
         Your request for <strong>{{ item_title }}</strong>{{ others }} was rejected.
+    {%- elif kind == 'listing_removed' -%}
+        Your request for <strong>{{ item_title }}</strong>{{ others }} was rejected because {{ 'one of these listings' if group_size else 'the listing' }} was removed.
     {%- elif kind == 'pickup' -%}
         The owner confirmed that you picked up <strong>{{ item_title }}</strong>.
     {%- elif kind == 'return_reported' -%}

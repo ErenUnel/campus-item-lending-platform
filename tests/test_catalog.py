@@ -125,6 +125,19 @@ class CatalogTests(unittest.TestCase):
         )
         return self.cur.fetchone()
 
+    def _past_request(self, item_id, hours, *, ended_days_ago=2):
+        """A request whose period is over: it can no longer be accepted or picked up."""
+        start_at = self.now - timedelta(days=ended_days_ago)
+        self.cur.execute(
+            """
+            INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at, created_at)
+            VALUES (%s, %s, %s, %s, %s) RETURNING request_id
+            """,
+            (item_id, self.borrower, start_at, start_at + timedelta(hours=hours),
+             start_at - timedelta(days=1)),
+        )
+        return self.cur.fetchone()[0]
+
     def _scalar(self, query, params=()):
         self.cur.execute(query, params)
         return self.cur.fetchone()[0]
@@ -407,15 +420,22 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_earnings_sum_paid_requests_by_state(self):
-        # ₺10/hour: completed 2 h, active 3 h, pending 1 h; rejected and cancelled ones and
-        # free or other owners' requests are not counted.
+        # ₺10/hour. Payment is settled at pickup, so picked-up loans are earned: completed 2 h
+        # and active 3 h (₺50). Awaiting pickup 6 h is booked (₺60), pending 1 h is pending
+        # (₺10). Rejected (4 h), cancelled (7 h), an expired pending request (8 h), free and
+        # other owners' requests are not counted.
         completed, _ = self._request(self.priced, 2, start_in_days=2)
         active, _ = self._request(self.priced, 3, start_in_days=3)
+        awaiting, _ = self._request(self.priced, 6, start_in_days=7)
         self._request(self.priced, 1, start_in_days=4)
         rejected, _ = self._request(self.priced, 4, start_in_days=5)
-        cancelled, _ = self._request(self.priced, 5, start_in_days=6)
+        cancelled, _ = self._request(self.priced, 7, start_in_days=6)
+        # Pending 8 h whose period is over, and an accepted 9 h loan never picked up in time.
+        self._past_request(self.priced, 8)
+        self._decided(self._past_request(self.priced, 9, ended_days_ago=3), "accepted", "awaiting_pickup")
         self._decided(completed, "accepted", "completed")
         self._decided(active, "accepted", "active")
+        self._decided(awaiting, "accepted", "awaiting_pickup")
         self._decided(rejected, "rejected")
         self._decided(cancelled, "accepted", "cancelled")
         self._request(self.free, 2)
@@ -426,11 +446,106 @@ class CatalogTests(unittest.TestCase):
         response = self._get("/items/earnings")
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        for text in ("₺20.00", "₺30.00", "₺10.00", "1 completed loan", "1 open loan",
+        for text in ("₺50.00", "₺60.00", "₺10.00", "2 picked-up loans", "1 loan awaiting pickup",
                      "1 request to decide", "Zz Priced Microscope"):
             self.assertIn(text, page)
-        for text in ("₺40.00", "₺50.00", "Zz Free Ruler", "Zz Other Owner Tent"):
+        for text in ("₺40.00", "₺70.00", "₺80.00", "₺90.00", "₺150.00", "Zz Free Ruler",
+                     "Zz Other Owner Tent"):
             self.assertNotIn(text, page)
+
+        # My listings counts only the requests the owner can still decide.
+        listings = self._get("/items/mine").get_data(as_text=True)
+        self.assertIn("1 pending request</a> waiting for your decision", listings)
+
+    def test_earnings_date_range_keeps_rentals_starting_in_it(self):
+        # ₺10/hour: completed in 2 days (2 h), active in 3 days (3 h), pending in 4 days (1 h).
+        completed, _ = self._request(self.priced, 2, start_in_days=2)
+        active, _ = self._request(self.priced, 3, start_in_days=3)
+        self._request(self.priced, 1, start_in_days=4)
+        self._decided(completed, "accepted", "completed")
+        self._decided(active, "accepted", "active")
+        istanbul = ZoneInfo("Europe/Istanbul")
+        day = lambda days: (self.now + timedelta(days=days)).astimezone(istanbul).date().isoformat()
+
+        self._as(self.owner)
+        # Only the rental that starts on day 3 (Istanbul date).
+        page = self._get(f"/items/earnings?start_date={day(3)}&end_date={day(3)}").get_data(as_text=True)
+        self.assertIn("₺30.00", page)
+        self.assertIn("1 picked-up loan", page)
+        self.assertIn("0 loans awaiting pickup", page)
+        self.assertIn("0 requests to decide", page)
+        self.assertNotIn("₺20.00", page)
+        # An open start keeps everything up to the end date.
+        page = self._get(f"/items/earnings?end_date={day(3)}").get_data(as_text=True)
+        self.assertIn("₺50.00", page)
+        self.assertIn("2 picked-up loans", page)
+        self.assertIn("0 requests to decide", page)
+        # A range without rentals.
+        page = self._get(f"/items/earnings?start_date={day(30)}").get_data(as_text=True)
+        self.assertIn("No paid rentals of your listings start in this date range", page)
+
+    def test_earnings_date_range_rejects_bad_input(self):
+        self._as(self.owner)
+        for query in ("start_date=2026-13-01", "start_date=20261221", "end_date=x' OR 1=1--",
+                      "start_date=2026-12-10&end_date=2026-12-01"):
+            response = self._get("/items/earnings?" + query)
+            self.assertEqual(response.status_code, 400, query)
+            # The message is shown next to the date fields, on the earnings page itself.
+            page = response.get_data(as_text=True)
+            self.assertIn('id="error-dates"', page)
+            self.assertIn("Showing all dates.", page)
+            self.assertIn("<dt>Earned</dt>", page)
+
+    def test_category_demand_shows_date_errors_on_its_form(self):
+        self._as(self.admin)
+        response = self._get("/admin/category-demand?start_date=2026-12-10&end_date=2026-12-01")
+        self.assertEqual(response.status_code, 400)
+        page = response.get_data(as_text=True)
+        self.assertIn("The end date must be on or after the start date.", page)
+        self.assertIn('name="start_date" value="2026-12-10"', page)
+
+    def test_earnings_by_month(self):
+        # ₺10/hour: picked-up loans starting in two different months, pending in the second.
+        first, _ = self._request(self.priced, 2, start_in_days=2)
+        second, _ = self._request(self.priced, 3, start_in_days=40)
+        self._request(self.priced, 1, start_in_days=41)
+        self._decided(first, "accepted", "completed")
+        self._decided(second, "accepted", "active")
+        istanbul = ZoneInfo("Europe/Istanbul")
+        month = lambda days: (self.now + timedelta(days=days)).astimezone(istanbul).strftime("%B %Y")
+
+        self._as(self.owner)
+        page = self._get("/items/earnings").get_data(as_text=True)
+        months = page[page.index("By month"):]
+        self.assertLess(months.index(month(2)), months.index(month(40)))
+        self.assertIn(f"{month(2)}</th>\n            <td>₺20.00", months)
+        self.assertIn(f"{month(40)}</th>\n            <td>₺30.00", months)
+        # The listing row and the total still sum both months.
+        self.assertIn("₺50.00", page)
+
+    def test_listing_page_shows_its_earnings_to_the_owner_only(self):
+        loan, _ = self._request(self.priced, 2, start_in_days=2)
+        self._decided(loan, "accepted", "completed")
+        self._request(self.priced, 1, start_in_days=3)
+        self._as(self.owner)
+        page = self._get(f"/items/{self.priced}").get_data(as_text=True)
+        self.assertIn("Earnings from this listing", page)
+        self.assertIn("₺20.00", page)
+        self.assertIn("1 request to decide", page)
+        self._as(self.borrower)
+        self.assertNotIn("Earnings from this listing", self._get(f"/items/{self.priced}").get_data(as_text=True))
+        self._as(self.admin)
+        self.assertNotIn("Earnings from this listing", self._get(f"/items/{self.priced}").get_data(as_text=True))
+
+    def test_my_listings_show_pending_request_count(self):
+        self._request(self.priced, 2, start_in_days=2)
+        self._request(self.priced, 3, start_in_days=3)
+        decided, _ = self._request(self.priced, 1, start_in_days=4)
+        self._decided(decided, "rejected")
+        self._as(self.owner)
+        page = self._get("/items/mine").get_data(as_text=True)
+        self.assertIn("2 pending requests</a> waiting for your decision", page)
+        self.assertNotIn("3 pending requests", page)
 
     def test_earnings_page_without_paid_requests(self):
         self._as(self.other)
@@ -441,6 +556,162 @@ class CatalogTests(unittest.TestCase):
     def test_earnings_page_requires_sign_in(self):
         self._as(None)
         self.assertIn(self._get("/items/earnings").status_code, (302, 303, 401))
+
+    # ------------------------------------------------------------------ removing a listing
+    def _statuses(self, item_id):
+        self.cur.execute(
+            "SELECT status FROM public.borrow_request WHERE item_id = %s ORDER BY request_id", (item_id,)
+        )
+        return [row[0] for row in self.cur.fetchall()]
+
+    def _rejection_notices(self, item_id):
+        return self._scalar(
+            """
+            SELECT COUNT(*) FROM public.notification AS n
+            JOIN public.borrow_request AS br USING (request_id)
+            WHERE br.item_id = %s AND n.kind = 'listing_removed' AND n.recipient_id = br.borrower_id
+            """,
+            (item_id,),
+        )
+
+    def test_removing_a_listing_rejects_its_pending_requests(self):
+        accepted, _ = self._request(self.priced, 2, start_in_days=2)
+        self._decided(accepted, "accepted", "completed")
+        self._request(self.priced, 1, start_in_days=3)
+        self._request(self.priced, 3, start_in_days=4)
+
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/delete")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._statuses(self.priced), ["accepted", "rejected", "rejected"])
+        self.assertEqual(self._rejection_notices(self.priced), 2)
+        self.assertFalse(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (self.priced,)))
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("2 pending requests were rejected", page)
+
+    def test_removing_a_listing_closes_every_pending_request_with_a_removal_notice(self):
+        # A request whose period is over is rejected too, so none of them stays pending.
+        self._past_request(self.priced, 2)
+        self._request(self.priced, 1, start_in_days=3)
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/delete")
+        self.assertEqual(self._statuses(self.priced), ["rejected", "rejected"])
+        self.assertEqual(self._rejection_notices(self.priced), 2)
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("2 pending requests were rejected", page)
+        # The borrower is told that the listing was removed, not that the owner said no.
+        self._as(self.borrower)
+        inbox = self._get("/notifications").get_data(as_text=True)
+        self.assertIn("was rejected because the listing was removed.", inbox)
+        self.assertNotIn("Zz Priced Microscope</strong> was rejected.", inbox)
+
+    def test_a_listing_with_an_open_loan_cannot_be_removed(self):
+        for loan_status in ("awaiting_pickup", "active", "return_reported"):
+            with self.subTest(loan_status=loan_status):
+                item = self._item(f"Zz Open Loan {loan_status}", "good", price=Decimal("3.00"))
+                accepted, _ = self._request(item, 2, start_in_days=2)
+                self._decided(accepted, "accepted", loan_status)
+                pending, _ = self._request(item, 1, start_in_days=5)
+                self._as(self.owner)
+                response = self._post(f"/items/{item}/delete")
+                self.assertEqual(response.status_code, 409)
+                self.assertIn("Cancel the loans awaiting pickup", response.get_data(as_text=True))
+                # Nothing changed: still listed, the other request still pending.
+                self.assertTrue(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (item,)))
+                self.assertEqual(
+                    self._scalar("SELECT status FROM public.borrow_request WHERE request_id = %s", (pending,)),
+                    "pending",
+                )
+
+    def test_a_listing_whose_loans_are_over_can_be_removed(self):
+        for loan_status in ("completed", "cancelled"):
+            with self.subTest(loan_status=loan_status):
+                item = self._item(f"Zz Closed Loan {loan_status}", "good")
+                accepted, _ = self._request(item, 2, start_in_days=2)
+                self._decided(accepted, "accepted", loan_status)
+                self._as(self.owner)
+                self.assertEqual(self._post(f"/items/{item}/delete").status_code, 303)
+                self.assertFalse(self._scalar("SELECT is_listed FROM public.item WHERE item_id = %s", (item,)))
+
+    def test_removing_a_listing_without_pending_requests_says_nothing_was_rejected(self):
+        loan, _ = self._request(self.priced, 2, start_in_days=2)
+        self._decided(loan, "accepted", "completed")
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/delete")
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("Listing removed. Its request history was kept.", page)
+        self.assertNotIn("rejected", page)
+
+    def test_admin_removal_rejects_pending_requests(self):
+        self._request(self.priced, 1)
+        self._as(self.admin)
+        response = self._post(f"/admin/items/{self.priced}/unlist")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._statuses(self.priced), ["rejected"])
+        self.assertEqual(self._rejection_notices(self.priced), 1)
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("1 pending request was rejected", page)
+
+    def test_removing_a_listing_rejects_its_whole_request_group(self):
+        # A pending group of two listings of the owner, plus a single request for the first.
+        partner_item = self._item("Zz Group Partner Lamp", "good", price=Decimal("4.00"))
+        start_at = self.now + timedelta(days=3)
+        members = []
+        for item_id in (self.priced, partner_item):
+            self.cur.execute(
+                """
+                INSERT INTO public.borrow_request (item_id, borrower_id, start_at, end_at)
+                VALUES (%s, %s, %s, %s) RETURNING request_id
+                """,
+                (item_id, self.borrower, start_at, start_at + timedelta(hours=2)),
+            )
+            members.append(self.cur.fetchone()[0])
+        self.cur.execute("INSERT INTO public.request_group DEFAULT VALUES RETURNING group_id")
+        group_id = self.cur.fetchone()[0]
+        for request_id in members:
+            self.cur.execute(
+                "INSERT INTO public.request_group_member (group_id, request_id) VALUES (%s, %s)",
+                (group_id, request_id),
+            )
+        single, _ = self._request(self.priced, 1, start_in_days=5)
+
+        self._as(self.owner)
+        self.assertEqual(self._post(f"/items/{self.priced}/delete").status_code, 303)
+        # The group rules are deferred to commit; check them now.
+        self.cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.cur.execute(
+            "SELECT request_id, status FROM public.borrow_request WHERE request_id = ANY(%s)",
+            (members + [single],),
+        )
+        self.assertEqual({status for _, status in self.cur.fetchall()}, {"rejected"})
+        # One notification for the group (on its first request) and one for the single request.
+        self.cur.execute(
+            "SELECT request_id FROM public.notification WHERE kind = 'listing_removed' AND request_id = ANY(%s)",
+            (members + [single],),
+        )
+        self.assertEqual(sorted(row[0] for row in self.cur.fetchall()), sorted([min(members), single]))
+        self._as(self.borrower)
+        inbox = self._get("/notifications").get_data(as_text=True)
+        self.assertIn("and 1 other listing was rejected because one of these listings was removed.", inbox)
+
+    def test_owner_unlist_keeps_pending_requests_and_says_so(self):
+        self._request(self.priced, 1, start_in_days=2)
+        self._request(self.priced, 2, start_in_days=3)
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/unlist")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self._statuses(self.priced), ["pending", "pending"])
+        self.assertEqual(self._rejection_notices(self.priced), 0)
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("2 pending requests are still waiting", page)
+
+    def test_owner_unlist_does_not_count_requests_whose_period_is_over(self):
+        self._request(self.priced, 1, start_in_days=2)
+        self._past_request(self.priced, 2)
+        self._as(self.owner)
+        response = self._post(f"/items/{self.priced}/unlist")
+        page = self.client.get(response.headers["Location"]).get_data(as_text=True)
+        self.assertIn("1 pending request is still waiting", page)
 
 
 if __name__ == "__main__":

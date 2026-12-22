@@ -45,6 +45,20 @@ def parse_id(value):
 PRICE_EXAMPLES = (("2 hours", 2), ("1 day", 24), ("3 days", 72), ("1 week", 168))
 
 
+def _optional_date(value):
+    """An optional YYYY-MM-DD filter value: None when empty, CatalogError(400) when invalid."""
+    if value is None or value == "":
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        parsed = None
+    # fromisoformat also accepts forms like 20261221; only the date input's format is allowed.
+    if parsed is None or value != parsed.isoformat():
+        raise CatalogError(400, "Enter dates as YYYY-MM-DD.")
+    return parsed
+
+
 def rental_price(hourly_price, daily_price, hours):
     """Same rule as public.rental_price() in the database, used to show example prices.
 
@@ -224,15 +238,21 @@ class CatalogService:
             return item_id
 
     def unlist_item(self, account_id, item_id, *, admin=False):
+        """Unlist a listing. Returns the number of its pending requests.
+
+        An administrator's removal is permanent, so its pending requests are rejected (and the
+        borrowers notified); the returned number is how many were rejected. An owner can list
+        the item again, so their pending requests stay; the number is how many still wait."""
         with self.transaction() as repo:
             self._actor(repo, account_id, role="admin" if admin else "student", lock=True)
             if admin:
                 if repo.item(item_id, lock=True) is None:
                     raise CatalogError(404, "Listing not found.")
                 repo.unlist_item_as_admin(item_id)
-            else:
-                self._owned_item(repo, item_id, account_id, lock=True)
-                repo.set_item_listed(item_id, False)
+                return repo.reject_pending_requests(item_id)
+            self._owned_item(repo, item_id, account_id, lock=True)
+            repo.set_item_listed(item_id, False)
+            return repo.pending_request_count(item_id)
 
     def relist_item(self, account_id, item_id):
         with self.transaction() as repo:
@@ -248,14 +268,28 @@ class CatalogService:
             return True
 
     def remove_item(self, account_id, item_id):
+        """Remove a listing: (deleted, rejected).
+
+        A listing without requests is deleted. One with request history is kept (unlisted) for
+        that history, and its pending requests are rejected; rejected is how many. A listing
+        with an open loan cannot be removed, like an account with open loans cannot be closed:
+        the borrower still expects the item, so the owner cancels or finishes the loan first."""
         with self.transaction() as repo:
             self._actor(repo, account_id, role="student", lock=True)
+            # The item lock comes first, as in every request decision, so a request cannot be
+            # accepted between this check and the removal.
             self._owned_item(repo, item_id, account_id, lock=True)
+            if repo.has_open_loans(item_id):
+                raise CatalogError(
+                    409,
+                    "This listing has loans that are awaiting pickup or not yet returned. "
+                    "Cancel the loans awaiting pickup and finish the others before removing it.",
+                )
             if repo.has_request_history(item_id):
                 repo.set_item_listed(item_id, False)
-                return False
+                return False, repo.reject_pending_requests(item_id)
             repo.delete_item(item_id)
-            return True
+            return True, 0
 
     def save_category(self, account_id, category_id, form):
         with self.transaction() as repo:
@@ -279,13 +313,32 @@ class CatalogService:
             except ForeignKeyViolation as error:
                 raise CatalogError(409, "This category is used by listings. You can deactivate it.") from error
 
-    def earnings(self, account_id):
-        """Earnings of the owner's paid listings: (rows per listing, total row)."""
+    def earnings(self, account_id, start=None, end=None):
+        """Earnings of the owner's paid listings: (rows per listing, rows per month, total row).
+
+        start and end are optional YYYY-MM-DD dates; only rentals starting in that range count.
+        Invalid dates raise CatalogError(400) before the database is used."""
+        start_date = _optional_date(start)
+        end_date = _optional_date(end)
+        if start_date and end_date and end_date < start_date:
+            raise CatalogError(400, "The end date must be on or after the start date.")
         with self.transaction() as repo:
             self._actor(repo, account_id)
-            rows = repo.earnings(account_id)
+            rows = repo.earnings(account_id, start_date, end_date)
         # GROUPING SETS always returns the total row last, also when there are no requests.
-        return rows[:-1], rows[-1]
+        return ([row for row in rows if row["is_item"]],
+                [row for row in rows if row["is_month"]],
+                rows[-1])
+
+    def item_earnings(self, account_id, item_id):
+        """Totals of one listing for its owner (the total row of earnings), or None for anyone
+        else. Used on the listing page."""
+        with self.transaction() as repo:
+            self._actor(repo, account_id)
+            item = repo.item(item_id)
+            if item is None or item["owner_id"] != account_id:
+                return None
+            return repo.earnings(account_id, item_id=item_id)[-1]
 
     def demand(self, account_id, start, end):
         with self.transaction() as repo:

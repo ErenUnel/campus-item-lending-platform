@@ -6,11 +6,22 @@
     <a href="{{ url_for('catalog.my_items') }}">My listings</a>
     <a href="{{ url_for('requests.index', direction='incoming') }}">Requests for my items</a>
 </p>
-<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup. Rejected and withdrawn requests and cancelled loans are not counted.</p>
+<p class="muted">Prices of the paid requests for your listings, as stored when each request was sent. Payment is settled with the borrower at pickup, so a loan counts as earned once it is picked up. Rejected and withdrawn requests, cancelled loans, and requests or loans whose period passed before they were accepted or picked up are not counted.</p>
+
+<form class="date-filter" method="get" action="{{ url_for('catalog.earnings') }}" aria-describedby="date-filter-hint">
+    <p id="date-filter-hint" class="muted">Show only rentals that start in a date range. Leave a date empty to keep that side open.</p>
+    <label class="field{{ ' has-error' if error }}">From <input type="date" name="start_date" value="{{ start }}"{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
+    <label class="field{{ ' has-error' if error }}">To <input type="date" name="end_date" value="{{ end }}"{% if error %} aria-invalid="true" aria-describedby="error-dates"{% endif %}></label>
+    <span class="date-filter-actions">
+        <button type="submit">Show</button>
+        {% if start or end %}<a href="{{ url_for('catalog.earnings') }}">All dates</a>{% endif %}
+    </span>
+    {% if error %}<p id="error-dates" class="field-error" role="alert">{{ error }} Showing all dates.</p>{% endif %}
+</form>
 
 <dl class="loan-summary">
-        <div><dt>Earned</dt><dd>{{ total.earned | format_price }}</dd><dd class="muted">{{ total.earned_count }} completed {{ 'loan' if total.earned_count == 1 else 'loans' }}</dd></div>
-        <div><dt>Booked</dt><dd>{{ total.booked | format_price }}</dd><dd class="muted">{{ total.booked_count }} open {{ 'loan' if total.booked_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Earned</dt><dd>{{ total.earned | format_price }}</dd><dd class="muted">{{ total.earned_count }} picked-up {{ 'loan' if total.earned_count == 1 else 'loans' }}</dd></div>
+        <div><dt>Booked</dt><dd>{{ total.booked | format_price }}</dd><dd class="muted">{{ total.booked_count }} {{ 'loan' if total.booked_count == 1 else 'loans' }} awaiting pickup</dd></div>
         <div><dt>Pending</dt><dd>{{ total.pending | format_price }}</dd><dd class="muted">{{ total.pending_count }} {{ 'request' if total.pending_count == 1 else 'requests' }} to decide</dd></div>
 </dl>
 
@@ -30,6 +41,27 @@
     </tbody>
 </table>
 </div>
+{% if months %}
+<h2>By month</h2>
+<p class="muted">The month in which each rental starts.</p>
+<div class="card table-scroll">
+<table>
+    <thead><tr><th scope="col">Month</th><th scope="col">Earned</th><th scope="col">Booked</th><th scope="col">Pending</th></tr></thead>
+    <tbody>
+    {% for row in months %}
+        <tr>
+            <th scope="row">{{ row.month.strftime('%B %Y') }}</th>
+            <td>{{ row.earned | format_price }} <span class="muted">({{ row.earned_count }})</span></td>
+            <td>{{ row.booked | format_price }} <span class="muted">({{ row.booked_count }})</span></td>
+            <td>{{ row.pending | format_price }} <span class="muted">({{ row.pending_count }})</span></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endif %}
+{% elif (start or end) and not error %}
+<p>No paid rentals of your listings start in this date range.</p>
 {% else %}
 <p>No paid requests for your listings yet. Set a price per hour on a listing to rent it out.</p>
 {% endif %}
